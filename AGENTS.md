@@ -96,4 +96,8 @@ Create schema changes with `makemigrations` and apply them with `migrate`; commi
 
 ## Implementation guidance
 
+### Shared English word lookup
+
+`dictionary.py` serves read-only `/lookup/` requests. Saved `Word` definitions and skill states take priority for the matched word; otherwise it uses the bundled, unmodified CC-CEDICT release in `lessons/data/cedict.txt.gz` (attribution and update instructions in `lessons/data/README.txt`). Explicit Taiwan pronunciation notes override the dictionary's default reading; other readings are not Taiwan-verified. It does not create vocabulary or review cards. `lookup.js`/`lookup.css`, loaded by the shared base template, support clicking Chinese reading text and exact selection with a button or Alt+L, including dynamic content. Links and editable controls retain their normal behavior. Longest matching words containing the clicked character win; selection overrides the guess. Saved words on transcript pages retain the richer reader panel. No external service is called during lookup, and no schema migration is needed.
+
 Keep the schema and dependencies small. Do not store derived transcript data unless it becomes slow or something must be attached to individual lines. Keep review history append-only apart from undo and re-imports. Do not introduce a separate phrase model or treat sentence or transcript words as lesson vocabulary. Treat future OCR or video ingestion as a prefill path for lesson data the user reviews before saving. Keep chat separate from the rest of the site until the user says otherwise.

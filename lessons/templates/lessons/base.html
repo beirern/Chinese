@@ -8,6 +8,8 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Serif+TC:wght@400;600&display=swap">
   <link rel="stylesheet" href="{% static 'lessons/site.css' %}">
+  <link rel="stylesheet" href="{% static 'lessons/lookup.css' %}">
+  <script defer src="{% static 'lessons/lookup.js' %}"></script>
   {% block extra_head %}{% endblock %}
 </head>
 <body class="{% block body_class %}{% endblock %}">
@@ -35,12 +37,18 @@
     </div>
   </aside>
   {% endblock %}
-  <main class="main">
+  <main class="main" data-lookup-url="{% url 'word-lookup' %}" data-lookup-lesson="{{ lesson.pk|default:'' }}">
     <div class="main-inner">
       {% if messages %}<div class="messages">{% for message in messages %}<p class="{{ message.tags }}">{{ message }}</p>{% endfor %}</div>{% endif %}
       {% block content %}{% endblock %}
     </div>
   </main>
+  <button type="button" id="lookup-selection" class="btn" hidden>Look up selected text</button>
+  <aside id="lookup-panel" role="dialog" aria-label="Word lookup" tabindex="-1" hidden>
+    <div class="lookup-toolbar"><span class="eyebrow">Word lookup</span><button type="button" class="btn btn-ghost" id="lookup-close" aria-label="Close word lookup">Close ×</button></div>
+    <div id="lookup-result" aria-live="polite"></div>
+    <p class="small muted">Click Chinese text, or select a word and press Alt+L.</p>
+  </aside>
   <script>
     document.addEventListener("keydown", (event) => {
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {

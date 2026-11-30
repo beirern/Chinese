@@ -16,13 +16,14 @@ Including another URLconf
 """
 from django.contrib import admin
 from django.urls import path
-from lessons import reading_views, review_views
+from lessons import dictionary, reading_views, review_views
 from lessons import views as lesson_views
 
 urlpatterns = [
     path('admin/', admin.site.urls),
     path('', reading_views.home, name='home'),
     path('search/', reading_views.search, name='search'),
+    path('lookup/', dictionary.lookup, name='word-lookup'),
     path('review/', review_views.review, name='review'),
     path('review/undo/', review_views.review_undo, name='review-undo'),
     path('review/settings/', review_views.review_settings, name='review-settings'),

@@ -146,9 +146,11 @@
     panel.replaceChildren(...parts);
   }
 
-  transcript.addEventListener("click", (event) => {
-    const node = event.target.closest(".tw");
-    if (node) select(node.dataset.word, node);
+  transcript.addEventListener("wordlookup", (event) => {
+    const { id, target } = event.detail;
+    if (!words[id]) return;
+    event.preventDefault();
+    select(id, target?.closest(".tw"));
   });
   transcript.addEventListener("keydown", (event) => {
     const node = event.target.closest(".tw");
