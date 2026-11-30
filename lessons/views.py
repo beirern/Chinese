@@ -1,5 +1,7 @@
 import csv
+from collections import Counter
 import io
+import json
 import math
 from datetime import timedelta
 from urllib.parse import urlencode
@@ -8,7 +10,7 @@ from django import forms
 from django.contrib import messages
 from django.db.models import Count, Max
 from django.db.models.functions import TruncDate
-from django.http import HttpResponse
+from django.http import HttpResponse, JsonResponse, StreamingHttpResponse
 from django.db import transaction
 from django.forms import formset_factory
 from django.shortcuts import get_object_or_404, redirect, render
@@ -16,10 +18,75 @@ from django.urls import reverse
 from django.utils import timezone
 from django.views.decorators.http import require_POST
 
+from . import speech
+from .chat import CHAT_MODEL, CHAT_PROVIDER, ChatError, stream_reply, warm_up
 from .anki_sync import AnkiSyncError, sync_anki_progress
 from .anki_fields import with_anki_context, word_anki_fields
 from .models import AnkiProgress, JournalEntry, Lesson, Source, Word
 from .forms import JournalEntryForm
+
+
+def chat(request):
+    return render(request, "lessons/chat.html", {"model": CHAT_MODEL, "provider": CHAT_PROVIDER})
+
+
+@require_POST
+def chat_warm(request):
+    try:
+        speech.warm_up()
+        warm_up()
+    except (ChatError, speech.SpeechError) as error:
+        return JsonResponse({"error": str(error)}, status=502)
+    return JsonResponse({"ok": True})
+
+
+MAX_RECORDING_SECONDS = 30
+
+
+@require_POST
+def chat_transcribe(request):
+    """Transcribe a recording sent as raw 16 kHz mono 16-bit PCM."""
+    data = request.body
+    max_bytes = MAX_RECORDING_SECONDS * speech.SAMPLE_RATE * 2
+    if len(data) % 2 or not data:
+        return JsonResponse({"error": "Expected 16-bit PCM audio."}, status=400)
+    if len(data) > max_bytes:
+        return JsonResponse({"error": f"Recordings are limited to {MAX_RECORDING_SECONDS} seconds."}, status=400)
+    try:
+        text = speech.transcribe(speech.pcm16_to_audio(data))
+    except speech.SpeechError as error:
+        return JsonResponse({"error": str(error)}, status=502)
+    return JsonResponse({"text": text})
+
+
+@require_POST
+def chat_send(request):
+    try:
+        history = json.loads(request.body)["messages"]
+        messages_in = [
+            {"role": m["role"], "content": str(m["content"])}
+            for m in history
+            if m["role"] in ("user", "assistant")
+        ]
+    except (ValueError, KeyError, TypeError):
+        return JsonResponse({"error": "Invalid chat history."}, status=400)
+    if not messages_in or messages_in[-1]["role"] != "user":
+        return JsonResponse({"error": "The last message must be from you."}, status=400)
+
+    chunks = stream_reply(messages_in)
+    try:
+        first = next(chunks, "")
+    except ChatError as error:
+        return JsonResponse({"error": str(error)}, status=502)
+
+    def body():
+        yield first
+        try:
+            yield from chunks
+        except ChatError as error:
+            yield f"\n\n[Error: {error}]"
+
+    return StreamingHttpResponse(body(), content_type="text/plain; charset=utf-8")
 
 
 def journal_list(request):
@@ -44,8 +111,11 @@ def journal_save(request, pk=None):
 class LessonForm(forms.ModelForm):
     class Meta:
         model = Lesson
-        fields = ("source", "title", "description")
-        widgets = {"description": forms.Textarea(attrs={"rows": 3})}
+        fields = ("source", "title", "description", "source_text", "source_text_url")
+        widgets = {
+            "description": forms.Textarea(attrs={"rows": 3}),
+            "source_text": forms.Textarea(attrs={"rows": 12}),
+        }
 
 
 class SourceForm(forms.ModelForm):
@@ -78,20 +148,6 @@ def word_conflict_message(existing_values, entered_values, existing_label):
     return " ".join(differences)
 
 
-def lesson_list(request):
-    sources = Source.objects.prefetch_related("lessons__vocabulary")
-    return render(request, "lessons/lesson_list.html", {"sources": sources})
-
-
-def home(request):
-    return render(request, "lessons/home.html", {
-        "lesson_count": Lesson.objects.count(),
-        # Count distinct words linked as lesson vocabulary. Sentence-only words
-        # are not part of the learner's known vocabulary total.
-        "word_count": Word.objects.filter(lessons__isnull=False).distinct().count(),
-    })
-
-
 def progress(request):
     data = progress_data()
     history = data["history"]
@@ -108,6 +164,7 @@ def progress(request):
 
     return render(request, "lessons/progress.html", {
         **data,
+        "review_stats": review_stats(),
         "history": reversed(history),
         "comparison_available": comparison_available,
         "week_ago": week_ago,
@@ -116,6 +173,45 @@ def progress(request):
         "lessons_added_this_week": data["lesson_total"] - week_ago_lessons,
         "words_added_this_week": data["word_total"] - week_ago_words,
     })
+
+
+def review_stats():
+    """Answers per day, recent retention, and card states per skill."""
+    from . import srs
+    from .models import Review, ReviewCard
+
+    if not ReviewCard.objects.exists():
+        return None
+    today = timezone.localdate()
+    start, _ = srs.day_bounds()
+    since = start - timedelta(days=13)
+    per_day = Counter(
+        timezone.localtime(when).date()
+        for when in Review.objects.filter(reviewed_at__gte=since).values_list("reviewed_at", flat=True)
+    )
+    days = [today - timedelta(days=offset) for offset in range(13, -1, -1)]
+    peak = max((per_day.get(day, 0) for day in days), default=0) or 1
+    graded = list(Review.objects.filter(reviewed_at__gte=start - timedelta(days=30)).values_list("rating", flat=True))
+    css = {"new": "new", "learning": "learning", "review": "reviewing", "relearning": "relearning", "suspended": "suspended"}
+    skills = []
+    for skill, label in ReviewCard.Skill.choices:
+        cards = ReviewCard.objects.filter(skill=skill, word__lessons__isnull=False).distinct()
+        states = Counter("suspended" if suspended else state for state, suspended in cards.values_list("state", "suspended"))
+        total = sum(states.values())
+        skills.append({
+            "label": label,
+            "total": total,
+            "segments": [
+                {"label": name, "css": css[key], "count": states.get(key, 0), "percent": round(states.get(key, 0) / total * 100, 2) if total else 0}
+                for key, name in (("new", "New"), ("learning", "Learning"), ("review", "Reviewing"), ("relearning", "Relearning"), ("suspended", "Suspended"))
+            ],
+        })
+    return {
+        "daily": [{"day": day, "count": per_day.get(day, 0), "height": round(per_day.get(day, 0) / peak * 100)} for day in days],
+        "total_14": sum(per_day.values()),
+        "retention": round(sum(1 for r in graded if r > 1) / len(graded) * 100) if graded else None,
+        "skills": skills,
+    }
 
 
 def progress_data():
@@ -254,21 +350,6 @@ def progress_chart(history):
     }
 
 
-def word_list(request):
-    scope = request.GET.get("scope", "all")
-    source_id = request.GET.get("source", "")
-    lesson_ids = request.GET.getlist("lesson")
-    words = words_for_filter(scope, source_id, lesson_ids).select_related("anki_progress")
-    sources = Source.objects.prefetch_related("lessons")
-    return render(request, "lessons/word_list.html", {
-        "words": words,
-        "sources": sources,
-        "scope": scope,
-        "selected_source": source_id,
-        "selected_lessons": lesson_ids,
-    })
-
-
 def practice(request):
     scope = request.GET.get("scope", "all")
     source_id = request.GET.get("source", "")
@@ -402,7 +483,7 @@ def lesson_create(request):
                         )
                         lesson.vocabulary.add(word)
                 messages.success(request, f'Created “{lesson.title}” with {len(entries)} vocabulary entries.')
-                return redirect("lesson-list")
+                return redirect("lesson-detail", pk=lesson.pk)
     else:
         initial = {}
         if Source.objects.count() == 1:
@@ -462,7 +543,7 @@ def lesson_edit(request, pk):
                     retained.append(word)
                 lesson.vocabulary.set(retained)
             messages.success(request, f'Updated “{lesson.title}” with {len(retained)} vocabulary entries.')
-            return redirect("lesson-list")
+            return redirect("lesson-detail", pk=lesson.pk)
     else:
         lesson_form = LessonForm(instance=lesson)
         entry_formset = LessonWordFormSet(initial=initial, prefix="words")

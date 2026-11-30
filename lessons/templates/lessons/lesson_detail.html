@@ -1,0 +1,127 @@
+{% extends "lessons/base.html" %}
+{% load static %}
+{% block title %}{{ lesson.title }} · 學中文{% endblock %}
+{% block extra_head %}<script defer src="{% static 'lessons/reader.js' %}"></script>{% endblock %}
+{% block content %}
+<div class="crumbs"><a href="{% url 'lesson-list' %}">Library</a> / <a href="{% url 'lesson-list' %}?kind={{ lesson.source.kind }}">{{ lesson.source.name }}</a> / <span style="color:var(--ink)">{{ lesson.title }}</span></div>
+
+<header class="page-header">
+  <div style="max-width:760px">
+    <h1>{{ lesson.title }}</h1>
+    {% if lesson.description|length > 220 %}
+      <details class="lesson-notes">
+        <summary>{{ lesson.description|truncatechars:160 }} <span class="link-button">More</span></summary>
+        <div class="journal-text small">{{ lesson.description|urlize }}</div>
+      </details>
+    {% else %}
+      <p class="journal-text">{{ lesson.description|urlize }}</p>
+    {% endif %}
+    <p class="small">
+      {{ lesson.source }} · {{ lesson.source.get_kind_display }}
+      {% if lesson.source.url %} · <a href="{{ lesson.source.url }}">Original material</a>{% endif %}
+      {% if lesson.source_text_url %} · <a href="{{ lesson.source_text_url }}">Text source</a>{% endif %}
+    </p>
+  </div>
+  <div class="actions">
+    <a class="btn btn-ghost" href="{% url 'lesson-edit' lesson.pk %}">Edit</a>
+    {% if vocabulary_rows %}<a class="btn" href="{% url 'practice' %}?{{ practice_query }}">Practise these words</a>{% endif %}
+  </div>
+</header>
+
+<nav class="tabs" aria-label="Lesson sections">
+  {% if has_text %}<a href="?tab=transcript"{% if tab == "transcript" %} aria-current="page"{% endif %}>{% if lesson.source.kind == "song" %}Lyrics{% else %}Transcript{% endif %}</a>{% endif %}
+  <a href="?tab=vocabulary"{% if tab == "vocabulary" %} aria-current="page"{% endif %}>Vocabulary <span class="count">{{ vocabulary_rows|length }}</span></a>
+  <a href="?tab=saved"{% if tab == "saved" %} aria-current="page"{% endif %}>Saved lines <span class="count">{{ saved_sentences|length }}</span></a>
+</nav>
+
+{% if tab == "transcript" %}
+  <div class="reader-tools">
+    <span>Highlight</span>
+    <div class="seg" role="group" aria-label="Highlight words" id="highlight-mode">
+      <button type="button" data-value="lesson" aria-pressed="true">This lesson</button>
+      <button type="button" data-value="all" aria-pressed="false">All my words</button>
+      <button type="button" data-value="off" aria-pressed="false">Off</button>
+    </div>
+    <label><input type="checkbox" id="show-pinyin"> Pinyin</label>
+    <div class="seg" role="group" aria-label="Characters">
+      <a class="seg-link" href="?tab=transcript&amp;script=traditional" lang="zh-Hant"{% if script == "traditional" %} aria-current="true"{% endif %}>繁</a>
+      <a class="seg-link" href="?tab=transcript&amp;script=simplified" lang="zh-Hans"{% if script == "simplified" %} aria-current="true"{% endif %}>简</a>
+    </div>
+    <span>{% if converted %}Converted automatically from the published {{ published_script }} text; a character may occasionally be wrong.{% else %}As published.{% endif %}</span>
+  </div>
+
+  <div class="split">
+    <article class="transcript{% if not has_speakers %} no-speakers{% endif %}" id="transcript" data-highlight="lesson" lang="{% if is_simplified %}zh-Hans{% else %}zh-Hant{% endif %}">
+      {% for block in blocks %}
+        {% if block.kind == "heading" %}
+          <h2 class="thead">{{ block.title }}{% if block.subtitle %}<span class="zh">{{ block.subtitle }}</span>{% endif %}</h2>
+        {% elif block.kind == "break" %}
+          <div class="tbreak" aria-hidden="true"></div>
+        {% else %}
+          <div class="tline" id="line-{{ block.number }}">
+            <a class="num" href="#line-{{ block.number }}" aria-label="Line {{ block.number }}">{{ block.number }}</a>
+            <span class="speaker">{{ block.speaker }}</span>
+            <span class="text">{% for piece in block.segments %}{% if piece.word %}<ruby class="{{ piece.classes }}" data-word="{{ piece.word.pk }}"{% if piece.alternatives %} data-alt="{{ piece.alternatives }}"{% endif %} tabindex="0" role="button">{{ piece.text }}<rt>{{ piece.word.pinyin }}</rt></ruby>{% elif piece.direction %}<span class="dir">{{ piece.text }}</span>{% else %}{{ piece.text }}{% endif %}{% endfor %}</span>
+          </div>
+        {% endif %}
+      {% endfor %}
+    </article>
+
+    <aside class="side-panel" aria-live="polite">
+      <section class="card" id="word-panel">
+        <p class="muted" style="margin:0">Click a highlighted word to see its meaning, where else it appears, and related words.</p>
+      </section>
+      <div class="legend">
+        <span><span class="known-swatch" aria-hidden="true">　</span> Learning or reviewing</span>
+        <span><span class="new-swatch" aria-hidden="true">　</span> Not started yet</span>
+      </div>
+      {% if missing_from_text %}
+        <section class="card">
+          <p class="eyebrow">Not found in this text</p>
+          <p class="small muted" style="margin-top:0">These lesson words don’t appear as written. The text may use another form or split them.</p>
+          <div class="word-chips">{% for word in missing_from_text %}<a href="{% url 'word-detail' word.pk %}" lang="zh-Hant">{{ word.traditional }}</a>{% endfor %}</div>
+        </section>
+      {% endif %}
+      <details class="card">
+        <summary>Full text</summary>
+        <div class="journal-text small" style="margin-top:12px">{{ lesson.source_text }}</div>
+      </details>
+    </aside>
+  </div>
+  {{ panel_words|json_script:"panel-words" }}
+
+{% elif tab == "vocabulary" %}
+  {% if vocabulary_rows %}
+    <div class="table-wrap">
+      <table class="vocab-table">
+        <thead><tr><th>Word</th><th>Pinyin</th><th>Meaning</th><th>Recognition</th>{% if has_text %}<th>In this text</th>{% endif %}</tr></thead>
+        <tbody>
+          {% for row in vocabulary_rows %}
+            <tr>
+              <td class="word-cell"><a href="{% url 'word-detail' row.word.pk %}" lang="zh-Hant">{{ row.word.traditional }}</a>{% if row.word.simplified != row.word.traditional %} <span class="muted small" lang="zh-Hans">{{ row.word.simplified }}</span>{% endif %}</td>
+              <td>{{ row.word.pinyin }}</td>
+              <td>{{ row.word.english }}</td>
+              <td><span class="pill pill-{{ row.state }}">{{ row.label }}</span></td>
+              {% if has_text %}<td>{% if row.count %}{{ row.count }}×{% else %}<span class="muted">—</span>{% endif %}</td>{% endif %}
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% else %}
+    <p class="muted">This lesson has no vocabulary yet. <a href="{% url 'lesson-edit' lesson.pk %}">Add words</a>.</p>
+  {% endif %}
+
+{% else %}
+  <section class="card">
+    {% if saved_sentences %}
+      <p class="small muted" style="margin-top:0">Lines you picked out by hand. Example lines from the full text are found automatically and shown on each word’s page.</p>
+      <ul class="list-rows">
+        {% for sentence in saved_sentences %}<li style="padding:10px 0" class="journal-text" lang="zh">{{ sentence.text }}</li>{% endfor %}
+      </ul>
+    {% else %}
+      <p class="muted">No saved lines for this lesson.</p>
+    {% endif %}
+  </section>
+{% endif %}
+{% endblock %}

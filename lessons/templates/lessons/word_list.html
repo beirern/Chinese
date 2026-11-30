@@ -1,21 +1,42 @@
 {% extends "lessons/base.html" %}
-{% block title %}Words · Chinese Lessons{% endblock %}
+{% block title %}Words · 學中文{% endblock %}
 {% block content %}
-<section class="card">
-  <h2>Lesson words</h2>
-  <p class="muted">Anki progress is read from the desktop app when you refresh it here.</p>
-  <form method="post" action="{% url 'word-sync-anki' %}">
-    {% csrf_token %}
-    <input type="hidden" name="scope" value="{{ scope }}">
-    <input type="hidden" name="source" value="{{ selected_source }}">
-    {% for lesson_id in selected_lessons %}<input type="hidden" name="lesson" value="{{ lesson_id }}">{% endfor %}
-    <button type="submit">Refresh Anki progress</button>
-  </form>
-  <form method="get" action="{% url 'word-list' %}" id="word-filter">
-    <fieldset>
+<header class="page-header">
+  <div>
+    <h1>Words</h1>
+    <p>{{ word_total }} lesson words{% if rows|length != word_total %} · showing {{ rows|length }}{% endif %}</p>
+  </div>
+  <div class="actions">
+    <form method="post" action="{% url 'word-sync-anki' %}">
+      {% csrf_token %}
+      <input type="hidden" name="scope" value="{{ scope }}">
+      <input type="hidden" name="source" value="{{ selected_source }}">
+      {% for lesson_id in selected_lessons %}<input type="hidden" name="lesson" value="{{ lesson_id }}">{% endfor %}
+      <button type="submit" class="secondary">Refresh Anki snapshot</button>
+    </form>
+  </div>
+</header>
+
+<form method="get" action="{% url 'word-list' %}" id="word-filter" style="display:flex;flex-direction:column;gap:14px">
+  <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center">
+    <input type="search" name="q" value="{{ query }}" placeholder="漢字, pinyin (tones optional) or English" aria-label="Search words" style="max-width:360px">
+    {% if state %}<input type="hidden" name="state" value="{{ state }}">{% endif %}
+    <button type="submit">Search</button>
+    {% if query or state or scope != "all" %}<a href="{% url 'word-list' %}" class="small">Clear filters</a>{% endif %}
+  </div>
+  <nav class="chips" aria-label="Filter by status">
+    <a class="chip" href="?{{ filter_query }}"{% if not state %} aria-current="true"{% endif %}>All</a>
+    {% for value, label in state_filters %}
+      <a class="chip" href="?{% if filter_query %}{{ filter_query }}&amp;{% endif %}state={{ value }}"{% if state == value %} aria-current="true"{% endif %}>{{ label }}</a>
+    {% endfor %}
+  </nav>
+
+  <details{% if scope != "all" %} open{% endif %}>
+    <summary class="small" style="cursor:pointer;font-weight:600">Limit to a source or lessons · export for Anki</summary>
+    <fieldset style="margin-top:10px">
       <legend>Choose words</legend>
-      <label><input type="radio" name="scope" value="all" {% if scope == "all" %}checked{% endif %} style="width:auto"> All words</label>
-      <label><input type="radio" name="scope" value="source" {% if scope == "source" %}checked{% endif %} style="width:auto"> One source</label>
+      <label><input type="radio" name="scope" value="all" {% if scope == "all" %}checked{% endif %}> All words</label>
+      <label><input type="radio" name="scope" value="source" {% if scope == "source" %}checked{% endif %}> One source</label>
       <div id="source-choice">
         <label for="source">Source</label>
         <select id="source" name="source">
@@ -25,44 +46,56 @@
           {% endfor %}
         </select>
       </div>
-      <label><input type="radio" name="scope" value="lessons" {% if scope == "lessons" %}checked{% endif %} style="width:auto"> Specific lessons (you can choose across sources)</label>
+      <label><input type="radio" name="scope" value="lessons" {% if scope == "lessons" %}checked{% endif %}> Specific lessons (you can choose across sources)</label>
       <div id="lesson-choices">
         {% for source in sources %}
           {% if source.lessons.all %}
             <fieldset>
               <legend>{{ source }}</legend>
               {% for lesson in source.lessons.all %}
-                <label><input type="checkbox" name="lesson" value="{{ lesson.id }}" {% if lesson.id|stringformat:"s" in selected_lessons %}checked{% endif %} style="width:auto"> {{ lesson.title }}</label>
-              {% empty %}<span class="muted">No lessons</span>{% endfor %}
+                <label style="font-weight:normal"><input type="checkbox" name="lesson" value="{{ lesson.id }}" {% if lesson.id|stringformat:"s" in selected_lessons %}checked{% endif %}> {{ lesson.title }}</label>
+              {% endfor %}
             </fieldset>
           {% endif %}
         {% endfor %}
       </div>
-      <button type="submit">Apply filter</button>
-      <button type="submit" formaction="{% url 'word-export' %}">Export for Anki (CSV)</button>
+      <div class="actions">
+        <button type="submit">Apply filter</button>
+        <button type="submit" class="secondary" formaction="{% url 'word-export' %}">Export for Anki (CSV)</button>
+      </div>
+      <p class="muted small">CSV columns: Front, Back, Chinese, English, Simplified. Front: Traditional Chinese only. Back: pinyin, English, Simplified Chinese, and linked song sentences with their source. Song sentences appear on the answer side in both card directions when the templates display Back. No header row; pinyin tone marks are preserved. Enable HTML when importing into Anki.</p>
     </fieldset>
-  </form>
-  <p class="muted">{{ words|length }} words · CSV columns: Front, Back, Chinese, English, Simplified. Front: Traditional Chinese only. Back: pinyin, English, Simplified Chinese, and linked song sentences with their source. Song sentences appear on the answer side in both card directions when the templates display Back. No header row; pinyin tone marks are preserved. Enable HTML when importing into Anki.</p>
-  {% if words %}
-    <ul class="word-list">
-      {% for word in words %}
-        <li>
-          <strong>{{ word.traditional }}</strong>{% if word.simplified != word.traditional %}（{{ word.simplified }}）{% endif %} · {{ word.pinyin }} · {{ word.english }}<br>
-          {% with progress=word.anki_progress %}
-            {% if progress %}
-              <span class="muted"><strong>{{ progress.get_state_display }}</strong> · Answered {{ progress.answer_count }} times · Again {{ progress.again_count }}{% if progress.interval_days %} · Current interval {{ progress.interval_days }} day{{ progress.interval_days|pluralize }}{% endif %}{% if progress.last_reviewed_at %} · Last reviewed {{ progress.last_reviewed_at|date:"M j, Y" }}{% endif %}</span>
-              <details><summary>Answer breakdown</summary>Again {{ progress.again_count }} · Hard {{ progress.hard_count }} · Good {{ progress.good_count }} · Easy {{ progress.easy_count }} · Refreshed {{ progress.synced_at|date:"M j, Y g:i A" }}</details>
-            {% else %}
-              <span class="muted">Not in Anki</span>
-            {% endif %}
-          {% endwith %}
-        </li>
-      {% endfor %}
-    </ul>
-  {% else %}
-    <p class="muted">No words match this selection.</p>
-  {% endif %}
-</section>
+  </details>
+</form>
+
+{% if rows %}
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Word</th><th>Pinyin</th><th>Meaning</th><th>Lessons</th><th title="Recognition · Writing · Listening">R · W · L</th><th>Next review</th><th>In texts</th></tr></thead>
+      <tbody>
+        {% for row in rows %}
+          <tr>
+            <td class="word-cell"><a href="{% url 'word-detail' row.word.pk %}" lang="zh-Hant">{{ row.word.traditional }}</a>{% if row.word.simplified != row.word.traditional %} <span class="muted small" lang="zh-Hans">{{ row.word.simplified }}</span>{% endif %}</td>
+            <td style="white-space:nowrap">{{ row.word.pinyin }}</td>
+            <td>{{ row.word.english }}</td>
+            <td class="small muted">{% for lesson in row.word.lessons.all %}<a href="{% url 'lesson-detail' lesson.pk %}" style="color:inherit">{{ lesson.title|truncatechars:26 }}</a>{% if not forloop.last %}, {% endif %}{% endfor %}</td>
+            <td><span class="dots">{% for dot in row.dots %}<span class="dot dot-{{ dot.key }}" title="{{ dot.title }}" role="img" aria-label="{{ dot.title }}"></span>{% endfor %}</span></td>
+            <td class="small muted" style="white-space:nowrap">{% if row.due %}{{ row.due|date:"M j" }}{% else %}—{% endif %}</td>
+            <td class="small">{% if row.count %}{{ row.count }} line{{ row.count|pluralize }}{% else %}<span class="muted">—</span>{% endif %}</td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  <div class="legend">
+    <span><span class="dot dot-new"></span> New</span><span><span class="dot dot-learning"></span> Learning</span>
+    <span><span class="dot dot-review"></span> Reviewing</span><span><span class="dot dot-relearning"></span> Relearning</span>
+    <span><span class="dot dot-suspended"></span> Suspended</span>
+  </div>
+{% else %}
+  <p class="muted">No words match this selection.</p>
+{% endif %}
+
 <script>
   const scopeInputs = document.querySelectorAll('input[name="scope"]');
   const sourceChoice = document.getElementById('source-choice');

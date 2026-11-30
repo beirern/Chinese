@@ -1,8 +1,30 @@
 {% extends "lessons/base.html" %}
 {% block title %}Progress · Chinese Lessons{% endblock %}
 {% block content %}
+<header class="page-header"><div><h1>Progress</h1><p>Reviews, card states and how your vocabulary has grown.</p></div></header>
+{% if review_stats %}
+<div class="grid-2">
+  <section class="card">
+    <h2>Reviews, last 14 days</h2>
+    <div class="forecast" role="img" aria-label="Answers per day over the last 14 days">
+      {% for day in review_stats.daily %}<div title="{{ day.day|date:'M j' }}: {{ day.count }} answers"><span>{{ day.count|default:"" }}</span><span class="col" style="height: {{ day.height }}%"></span><span>{{ day.day|date:"j" }}</span></div>{% endfor %}
+    </div>
+    <p class="small muted">{{ review_stats.total_14 }} answers in 14 days{% if review_stats.retention is not None %} · {{ review_stats.retention }}% of answers in the last 30 days weren’t Again{% endif %}.</p>
+  </section>
+  <section class="card">
+    <h2>Cards by skill</h2>
+    {% for row in review_stats.skills %}
+      <div style="margin-bottom:12px">
+        <div class="small" style="display:flex;justify-content:space-between"><span>{{ row.label }}</span><span class="muted">{{ row.total }} cards</span></div>
+        <div class="status-bar" aria-hidden="true">{% for seg in row.segments %}{% if seg.count %}<span class="status-segment status-{{ seg.css }}" style="width: {{ seg.percent }}%"></span>{% endif %}{% endfor %}</div>
+        <div class="small muted">{% for seg in row.segments %}{{ seg.label }} {{ seg.count }}{% if not forloop.last %} · {% endif %}{% endfor %}</div>
+      </div>
+    {% endfor %}
+  </section>
+</div>
+{% endif %}
 <section class="card">
-  <h2>Progress over time</h2>
+  <h2>Vocabulary over time</h2>
   <p class="muted">Words are counted once when they belong to at least one lesson. Their creation date marks when they were added here.</p>
   <div class="stats">
     <div class="stat"><strong>{{ lesson_total }}</strong><span>Lessons now</span></div>
@@ -16,7 +38,7 @@
   {% endif %}
 </section>
 <section class="card">
-  <h2>Current Anki status</h2>
+  <h2>Anki snapshot</h2>
   {% if anki_status_chart %}
     <p class="muted">Latest synced status of lesson words · refreshed {{ anki_status_chart.last_synced|date:"M j, Y g:i A" }}</p>
     <div class="status-bar" aria-hidden="true">

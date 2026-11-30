@@ -1,5 +1,5 @@
 from django.contrib import admin
-from .models import JournalEntry, Lesson, Sentence, Source, Word
+from .models import JournalEntry, Lesson, Review, ReviewCard, Sentence, Source, Word
 from .forms import JournalEntryForm
 
 
@@ -22,7 +22,7 @@ class WordAdmin(admin.ModelAdmin):
 class LessonAdmin(admin.ModelAdmin):
     list_display = ("title", "source")
     list_filter = ("source",)
-    search_fields = ("title", "description")
+    search_fields = ("title", "description", "source_text")
     filter_horizontal = ("vocabulary",)
 
 
@@ -39,3 +39,29 @@ class SentenceAdmin(admin.ModelAdmin):
     list_filter = ("lesson",)
     search_fields = ("text",)
     filter_horizontal = ("words",)
+
+
+class ReviewInline(admin.TabularInline):
+    model = Review
+    extra = 0
+    readonly_fields = ("rating", "reviewed_at", "duration_ms", "origin", "note")
+    can_delete = False
+
+
+@admin.register(ReviewCard)
+class ReviewCardAdmin(admin.ModelAdmin):
+    """Schedules come from the review history, so only suspension is edited here."""
+
+    list_display = ("word", "skill", "state", "due", "suspended")
+    list_filter = ("skill", "state", "suspended")
+    search_fields = ("word__traditional", "word__pinyin", "word__english")
+    readonly_fields = ("word", "skill", "state", "step", "stability", "difficulty", "due", "last_review", "created_at")
+    inlines = (ReviewInline,)
+
+
+@admin.register(Review)
+class ReviewAdmin(admin.ModelAdmin):
+    list_display = ("card", "rating", "reviewed_at", "origin", "note")
+    list_filter = ("origin", "rating", "card__skill")
+    date_hierarchy = "reviewed_at"
+    readonly_fields = ("card", "rating", "reviewed_at", "duration_ms", "origin", "note")

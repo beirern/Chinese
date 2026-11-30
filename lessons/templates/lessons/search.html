@@ -1,0 +1,51 @@
+{% extends "lessons/base.html" %}
+{% block title %}{% if search_query %}{{ search_query }} · {% endif %}Search · 學中文{% endblock %}
+{% block content %}
+<header class="page-header">
+  <div>
+    <h1>{% if search_query %}Results for “<span lang="zh">{{ search_query }}</span>”{% else %}Search{% endif %}</h1>
+    <p>Words by characters, pinyin (tones optional) or English · lessons by title · transcript lines by characters.</p>
+  </div>
+</header>
+
+<form method="get" action="{% url 'search' %}" style="display:flex;gap:10px;max-width:520px">
+  <input type="search" name="q" value="{{ search_query }}" aria-label="Search" autofocus>
+  <button type="submit">Search</button>
+</form>
+
+{% if search_query %}
+  <div class="grid-2">
+    <section class="card">
+      <h2>Words <span class="muted small">{{ words|length }}{% if words|length == 30 %}+{% endif %}</span></h2>
+      {% if words %}
+        <ul class="list-rows">
+          {% for word in words %}
+            <li><a href="{% url 'word-detail' word.pk %}"><span class="zh-big" lang="zh-Hant">{{ word.traditional }}</span><span class="muted small">{{ word.pinyin }} · {{ word.english }}</span></a></li>
+          {% endfor %}
+        </ul>
+      {% else %}<p class="muted">No matching words.</p>{% endif %}
+    </section>
+    <section class="card">
+      <h2>Lessons <span class="muted small">{{ lessons|length }}</span></h2>
+      {% if lessons %}
+        <ul class="list-rows">
+          {% for lesson in lessons %}
+            <li><a href="{% url 'lesson-detail' lesson.pk %}" style="flex-direction:column;align-items:flex-start;gap:0"><strong>{{ lesson.title }}</strong><span class="small muted">{{ lesson.source }}</span></a></li>
+          {% endfor %}
+        </ul>
+      {% else %}<p class="muted">No matching lessons.</p>{% endif %}
+    </section>
+  </div>
+  {% if lines %}
+    <section class="card">
+      <h2>Transcript lines <span class="muted small">{{ lines|length }}</span></h2>
+      {% for line in lines %}
+        <a class="example-link" href="{% url 'lesson-detail' line.sentence.lesson.pk %}#line-{{ line.sentence.line }}">
+          <span class="zh" lang="zh">{{ line.before }}<span class="hit">{{ line.hit }}</span>{{ line.after }}</span>
+          <span class="small">{{ line.sentence.lesson.title }} · line {{ line.sentence.line }}</span>
+        </a>
+      {% endfor %}
+    </section>
+  {% endif %}
+{% endif %}
+{% endblock %}

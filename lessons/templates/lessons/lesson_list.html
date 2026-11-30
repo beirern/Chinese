@@ -1,37 +1,58 @@
 {% extends "lessons/base.html" %}
-{% block title %}Lessons · Chinese Lessons{% endblock %}
+{% block title %}Library · 學中文{% endblock %}
 {% block content %}
-<section class="card">
-  <div style="display:flex;justify-content:space-between;align-items:center;gap:1rem;flex-wrap:wrap"><h2>Lessons</h2>
-    <div><a href="{% url 'source-create' %}"><button type="button" class="secondary">Add a source</button></a>
-    <a href="{% url 'lesson-create' %}"><button type="button">Add a lesson</button></a></div>
+<header class="page-header">
+  <div>
+    <h1>Library</h1>
+    <p>{{ lesson_total }} lesson{{ lesson_total|pluralize }} from {{ source_total }} source{{ source_total|pluralize }}</p>
   </div>
-  {% if sources %}
-    {% for source in sources %}
-      <section class="card">
-        <h3>{{ source.name }}</h3>
-        <p class="muted">{{ source.get_kind_display }}{% if source.creator %} · {{ source.creator }}{% endif %}{% if source.url %} · <a href="{{ source.url }}">Original material</a>{% endif %}</p>
-        {% for lesson in source.lessons.all %}
-          <article>
-            <h4>{{ lesson.title }}</h4>
-            <p>{{ lesson.description }}</p>
-            <p><a href="{% url 'lesson-edit' lesson.pk %}">Edit lesson</a></p>
-            {% if lesson.vocabulary.all %}
-              <h5>Words</h5>
-              <ul>
-                {% for word in lesson.vocabulary.all %}
-                  <li><strong>{{ word.traditional }}</strong> · {{ word.simplified }} · {{ word.pinyin }} · {{ word.english }}</li>
-                {% endfor %}
-              </ul>
-            {% endif %}
-          </article>
-        {% empty %}
-          <p class="muted">No lessons from this source yet.</p>
-        {% endfor %}
-      </section>
+  <div class="actions">
+    <a class="btn btn-ghost" href="{% url 'source-create' %}">Add source</a>
+    <a class="btn" href="{% url 'lesson-create' %}">Add lesson</a>
+  </div>
+</header>
+
+{% if has_sources %}
+  <nav class="chips" aria-label="Filter lessons">
+    <a class="chip" href="{% url 'lesson-list' %}{% if with_text %}?transcript=1{% endif %}"{% if not kind %} aria-current="true"{% endif %}>All</a>
+    {% for value, label, count in kinds %}
+      <a class="chip" href="?kind={{ value }}{% if with_text %}&amp;transcript=1{% endif %}"{% if kind == value %} aria-current="true"{% endif %}>{{ label }} · {{ count }}</a>
     {% endfor %}
-  {% else %}
-    <p class="muted">No sources yet. Add your textbook, then create its first lesson.</p>
-  {% endif %}
-</section>
+    <span class="chip-sep" aria-hidden="true"></span>
+    <a class="chip" href="?{% if kind %}kind={{ kind }}{% endif %}{% if not with_text %}{% if kind %}&amp;{% endif %}transcript=1{% endif %}"{% if with_text %} aria-current="true"{% endif %}>Has transcript</a>
+  </nav>
+
+  {% for shelf in shelves %}
+    <section class="shelf">
+      <div class="shelf-head">
+        {% if shelf.songs %}
+          <h2>Songs</h2><span class="small muted">{{ shelf.lessons|length }} song{{ shelf.lessons|length|pluralize }}</span>
+        {% else %}
+          <h2>{{ shelf.source.name }}</h2>
+          <span class="small muted">{{ shelf.source.get_kind_display }}{% if shelf.source.creator %} · {{ shelf.source.creator }}{% endif %} · {{ shelf.lessons|length }} lesson{{ shelf.lessons|length|pluralize }}</span>
+          {% if shelf.source.url %}<a class="small" href="{{ shelf.source.url }}">Original material</a>{% endif %}
+        {% endif %}
+      </div>
+      {% if shelf.lessons %}
+        <div class="tiles">
+          {% for lesson in shelf.lessons %}
+            <a class="tile" href="{% url 'lesson-detail' lesson.pk %}">
+              <span class="meta"><span>{% if shelf.songs %}{{ lesson.source.creator|default:lesson.source.name }}{% else %}{{ lesson.source.get_kind_display }}{% endif %}</span>{% if lesson.source_text %}<span class="tag">{% if shelf.songs %}Lyrics{% else %}Transcript{% endif %}</span>{% endif %}</span>
+              <strong>{{ lesson.title }}</strong>
+              <span class="meta"><span>{{ lesson.word_count }} word{{ lesson.word_count|pluralize }}</span>{% if lesson.known_percent is not None %}<span>{{ lesson.known_percent }}%</span>{% endif %}</span>
+              <span class="meter" aria-hidden="true"><span style="width: {{ lesson.known_percent|default:0 }}%"></span></span>
+            </a>
+          {% endfor %}
+        </div>
+      {% else %}
+        <p class="muted small">No lessons from this source yet. <a href="{% url 'lesson-create' %}">Add one</a>.</p>
+      {% endif %}
+    </section>
+  {% empty %}
+    <p class="muted">No lessons match this filter.</p>
+  {% endfor %}
+  <p class="small muted">The percentage is the share of a lesson’s words whose recognition card you are learning or reviewing.</p>
+{% else %}
+  <section class="card"><p>No sources yet. <a href="{% url 'source-create' %}">Add your textbook, song or video</a>, then create its first lesson.</p></section>
+{% endif %}
 {% endblock %}

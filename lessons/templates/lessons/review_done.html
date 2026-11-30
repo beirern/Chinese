@@ -1,0 +1,53 @@
+{% extends "lessons/base.html" %}
+{% block title %}Review · 學中文{% endblock %}
+{% block content %}
+<header class="page-header">
+  <div>
+    <h1>{% if reviewed %}Done for today{% else %}Nothing to review right now{% endif %}</h1>
+    <p>
+      {% if reviewed %}{{ reviewed }} card{{ reviewed|pluralize }} reviewed{% if minutes %} in about {{ minutes }} minute{{ minutes|pluralize }}{% endif %}.{% endif %}
+      {% if next_learning %}{{ later_count }} card{{ later_count|pluralize }} come{{ later_count|pluralize:"s," }} back {{ next_learning|timeuntil }} from now.{% else %}{{ tomorrow }} card{{ tomorrow|pluralize }} due tomorrow.{% endif %}
+    </p>
+  </div>
+  <div class="actions">
+    {% if skills %}<a class="btn btn-ghost" href="{% url 'review' %}">Review all skills</a>{% endif %}
+    <a class="btn btn-ghost" href="{% url 'review-settings' %}">Review settings</a>
+    <a class="btn" href="{% url 'home' %}">Back to Today</a>
+  </div>
+</header>
+
+{% if reviewed %}
+  <div class="grid-3" style="grid-template-columns:repeat(4,minmax(0,1fr))">
+    {% for label, count, key in ratings %}
+      <div class="card grade-{{ forloop.counter }}" style="padding:14px 16px"><div class="small">{{ label }}</div><div style="font-size:28px;font-weight:700">{{ count }}</div></div>
+    {% endfor %}
+  </div>
+
+  <div class="grid-2">
+    <section class="card">
+      <h2>By skill</h2>
+      <div class="table-wrap" style="border:0">
+        <table>
+          <thead><tr><th>Skill</th><th>Cards</th><th>Right first time</th></tr></thead>
+          <tbody>{% for row in per_skill %}<tr><td>{{ row.label }}</td><td>{{ row.cards }}</td><td>{{ row.percent }}%</td></tr>{% endfor %}</tbody>
+        </table>
+      </div>
+      <p class="small muted">“Right first time” means the first answer today wasn’t Again.</p>
+    </section>
+    <section class="card">
+      <h2>Missed today</h2>
+      {% if missed %}
+        <ul class="list-rows">
+          {% for card in missed %}
+            <li><a href="{% url 'word-detail' card.word.pk %}"><span class="zh-big" lang="zh-Hant">{{ card.word.traditional }}</span><span class="muted small" style="flex:1">{{ card.word.pinyin }} · {{ card.word.english|truncatechars:30 }}</span><span class="pill skill-pill">{{ card.get_skill_display }}</span></a></li>
+          {% endfor %}
+        </ul>
+        <a class="btn btn-ghost" href="{% url 'practice' %}?{{ missed_query }}" style="margin-top:12px">Practise their lessons</a>
+        <p class="small muted">Practice doesn’t change any schedule.</p>
+      {% else %}
+        <p class="muted">Nothing missed.</p>
+      {% endif %}
+    </section>
+  </div>
+{% endif %}
+{% endblock %}

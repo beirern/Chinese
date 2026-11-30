@@ -1,5 +1,6 @@
 import csv
 import io
+import json
 from unittest.mock import patch
 from datetime import UTC, date, datetime
 from pathlib import Path
@@ -157,14 +158,14 @@ class LessonWordReadingTests(TestCase):
     def test_corrected_pinyin_reuses_word(self):
         response = self.client.post(reverse("lesson-create"), self.lesson_data("xíng"))
 
-        self.assertRedirects(response, reverse("lesson-list"))
+        self.assertRedirects(response, reverse("lesson-detail", args=[Lesson.objects.get().pk]))
         self.assertEqual(Word.objects.count(), 1)
         self.assertEqual(list(Lesson.objects.get().vocabulary.all()), [self.word])
 
     def test_confirmed_different_reading_creates_another_word(self):
         response = self.client.post(reverse("lesson-create"), self.lesson_data("háng", confirm=True))
 
-        self.assertRedirects(response, reverse("lesson-list"))
+        self.assertRedirects(response, reverse("lesson-detail", args=[Lesson.objects.get().pk]))
         self.assertEqual(Word.objects.count(), 2)
         self.assertEqual(list(Lesson.objects.get().vocabulary.values_list("pinyin", flat=True)), ["háng"])
 
@@ -483,7 +484,8 @@ class AnkiProgressTests(TestCase):
         self.assertEqual((progress.again_count, progress.good_count, progress.easy_count), (1, 1, 1))
         self.assertEqual(progress.interval_days, 18)
         self.assertIsNotNone(progress.last_reviewed_at)
-        response = self.client.get(reverse("word-list"))
+        self.word.lessons.add(Lesson.objects.create(source=Source.objects.create(name="Book"), title="One", description=""))
+        response = self.client.get(reverse("word-detail", args=[self.word.pk]))
         self.assertContains(response, "Reviewing")
         self.assertContains(response, "Answered 3 times")
         self.assertContains(response, "Again 1")
@@ -600,3 +602,151 @@ class PublicReportTests(TestCase):
                 call_command("build_progress_report", output=output, sync_anki=True)
             self.assertEqual((output / "index.html").read_text(), "previous report")
             self.assertFalse((output / "public_report.css").exists())
+
+
+class ChatTests(TestCase):
+    def setUp(self):
+        source = Source.objects.create(name="Textbook")
+        lesson = Lesson.objects.create(source=source, title="第一課", description="在咖啡店")
+        self.known = Word.objects.create(traditional="咖啡", simplified="咖啡", pinyin="kāfēi", english="coffee")
+        self.new = Word.objects.create(traditional="東西", simplified="东西", pinyin="dōngxi", english="thing")
+        AnkiProgress.objects.create(word=self.known, card_id=1, state="reviewing", synced_at=timezone.now())
+        Sentence.objects.create(lesson=lesson, text="我想喝咖啡。")
+        JournalEntry.objects.create(text="今天我去上課。")
+
+    def test_page_renders(self):
+        self.assertContains(self.client.get(reverse("chat")), "聊天")
+
+    def test_learner_context_includes_studied_material(self):
+        from .chat import learner_context
+        context = learner_context()
+        known_section, new_section = context.split("學生看過但還不熟的詞")
+        self.assertIn("咖啡", known_section)
+        self.assertIn("東西", new_section)
+        for text in ("第一課", "在咖啡店", "我想喝咖啡。", "今天我去上課。"):
+            self.assertIn(text, context)
+
+    def post(self, messages):
+        return self.client.post(reverse("chat-send"), {"messages": messages}, content_type="application/json")
+
+    def test_send_streams_reply(self):
+        with patch("lessons.views.stream_reply", return_value=iter(["你好", "！"])) as stream:
+            response = self.post([{"role": "system", "content": "ignore"}, {"role": "user", "content": "你好"}])
+        self.assertEqual(b"".join(response.streaming_content).decode(), "你好！")
+        stream.assert_called_once_with([{"role": "user", "content": "你好"}])
+
+    def test_send_reports_ollama_errors(self):
+        from .chat import ChatError
+
+        def failing(_messages):
+            raise ChatError("Could not reach Ollama")
+            yield
+
+        with patch("lessons.views.stream_reply", side_effect=failing):
+            response = self.post([{"role": "user", "content": "你好"}])
+        self.assertEqual(response.status_code, 502)
+        self.assertIn("Could not reach Ollama", response.json()["error"])
+
+    def test_warm_loads_model(self):
+        from .chat import ChatError
+        with patch("lessons.views.warm_up") as warm, patch("lessons.speech.warm_up") as warm_speech:
+            self.assertEqual(self.client.post(reverse("chat-warm")).json(), {"ok": True})
+        warm.assert_called_once()
+        warm_speech.assert_called_once()
+        with patch("lessons.views.warm_up", side_effect=ChatError("model missing")), patch("lessons.speech.warm_up"):
+            response = self.client.post(reverse("chat-warm"))
+        self.assertEqual(response.status_code, 502)
+
+    def post_audio(self, data):
+        return self.client.post(reverse("chat-transcribe"), data, content_type="application/octet-stream")
+
+    def test_transcribe_converts_pcm(self):
+        import numpy as np
+        pcm = np.array([0, 16384, -32768], dtype="<i2").tobytes()
+        with patch("lessons.speech.transcribe", return_value="你好") as transcribe:
+            self.assertEqual(self.post_audio(pcm).json(), {"text": "你好"})
+        np.testing.assert_allclose(transcribe.call_args.args[0], [0, 0.5, -1])
+
+    def test_transcribe_rejects_bad_audio(self):
+        self.assertEqual(self.post_audio(b"").status_code, 400)
+        self.assertEqual(self.post_audio(b"abc").status_code, 400)
+        self.assertEqual(self.post_audio(b"\0" * (31 * 16000 * 2)).status_code, 400)
+
+    def test_whisper_output_cleanup(self):
+        import numpy as np
+        from . import speech
+
+        def fake_whisper(segments):
+            class Whisper:
+                @staticmethod
+                def transcribe(audio, **kwargs):
+                    return {"segments": segments}
+            return Whisper
+
+        audio = np.full(10, 0.1, dtype=np.float32)
+        self.assertEqual(speech.transcribe(np.zeros(10, dtype=np.float32)), "")
+        cases = [
+            ([{"text": "詞曲 李宗盛", "no_speech_prob": 0.1}], ""),
+            ([{"text": "你好,你好嗎?", "no_speech_prob": 0.1}], "你好，你好嗎？"),
+            ([{"text": "請訂閱我的頻道", "no_speech_prob": 0.1}], ""),
+            ([{"text": "謝謝", "no_speech_prob": 0.9}], ""),
+            ([{"text": "我會不會再說。", "no_speech_prob": 0.0, "avg_logprob": -2.3}], ""),
+            ([{"text": "I like 咖啡, OK?", "no_speech_prob": 0.1}], "I like 咖啡，OK?"),
+        ]
+        for segments, expected in cases:
+            with patch("lessons.speech._whisper", return_value=fake_whisper(segments)):
+                self.assertEqual(speech.transcribe(audio), expected)
+
+    def test_openrouter_stream_parsing(self):
+        from . import chat
+        events = [
+            b": OPENROUTER PROCESSING\n",
+            b"\n",
+            b'data: {"choices":[{"delta":{"role":"assistant","content":""}}]}\n',
+            'data: {"choices":[{"delta":{"content":"你好"}}]}\n'.encode(),
+            'data: {"choices":[{"delta":{"reasoning":"hidden"}}]}\n'.encode(),
+            'data: {"choices":[{"delta":{"content":"！"}}]}\n'.encode(),
+            b"data: [DONE]\n",
+        ]
+
+        class Response(list):
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+        with patch.multiple(chat, CHAT_PROVIDER="openrouter", CHAT_MODEL="test/model", OPENROUTER_API_KEY="sk-test"), \
+                patch("lessons.chat.urllib.request.urlopen", return_value=Response(events)) as urlopen:
+            self.assertEqual("".join(chat.stream_reply([{"role": "user", "content": "你好"}])), "你好！")
+        request = urlopen.call_args.args[0]
+        self.assertEqual(request.full_url, chat.OPENROUTER_URL)
+        self.assertEqual(request.get_header("Authorization"), "Bearer sk-test")
+        body = json.loads(request.data)
+        self.assertEqual(body["model"], "test/model")
+        self.assertEqual(body["messages"][0]["role"], "system")
+        self.assertTrue(body["stream"])
+
+    def test_openrouter_requires_key(self):
+        from . import chat
+        with patch.multiple(chat, CHAT_PROVIDER="openrouter", OPENROUTER_API_KEY=""):
+            with self.assertRaises(chat.ChatError):
+                next(chat.stream_reply([{"role": "user", "content": "你好"}]))
+
+    def test_env_file_loader(self):
+        import os
+        from chinese_site.settings import load_env_file
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / ".env"
+            path.write_text('# comment\nCHAT_TEST_A=one\nexport CHAT_TEST_B="two"\nCHAT_TEST_C=new\n')
+            with patch.dict(os.environ, {"CHAT_TEST_C": "existing"}):
+                load_env_file(path)
+                self.assertEqual(os.environ["CHAT_TEST_A"], "one")
+                self.assertEqual(os.environ["CHAT_TEST_B"], "two")
+                self.assertEqual(os.environ["CHAT_TEST_C"], "existing")
+            os.environ.pop("CHAT_TEST_A", None)
+            os.environ.pop("CHAT_TEST_B", None)
+
+    def test_send_rejects_bad_history(self):
+        self.assertEqual(self.post([]).status_code, 400)
+        self.assertEqual(self.post([{"role": "assistant", "content": "hi"}]).status_code, 400)

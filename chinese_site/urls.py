@@ -16,19 +16,32 @@ Including another URLconf
 """
 from django.contrib import admin
 from django.urls import path
+from lessons import reading_views, review_views
 from lessons import views as lesson_views
 
 urlpatterns = [
     path('admin/', admin.site.urls),
-    path('', lesson_views.home, name='home'),
+    path('', reading_views.home, name='home'),
+    path('search/', reading_views.search, name='search'),
+    path('review/', review_views.review, name='review'),
+    path('review/undo/', review_views.review_undo, name='review-undo'),
+    path('review/settings/', review_views.review_settings, name='review-settings'),
+    path('review/<int:card_id>/', review_views.review_answer, name='review-answer'),
+    path('cards/<int:card_id>/toggle/', review_views.card_toggle, name='card-toggle'),
     path('progress/', lesson_views.progress, name='progress'),
     path('journal/', lesson_views.journal_list, name='journal-list'),
     path('journal/new/', lesson_views.journal_save, name='journal-create'),
     path('journal/<int:pk>/', lesson_views.journal_detail, name='journal-detail'),
     path('journal/<int:pk>/edit/', lesson_views.journal_save, name='journal-edit'),
-    path('lessons/', lesson_views.lesson_list, name='lesson-list'),
-    path('words/', lesson_views.word_list, name='word-list'),
+    path('lessons/', reading_views.lesson_list, name='lesson-list'),
+    path('lessons/<int:pk>/', reading_views.lesson_detail, name='lesson-detail'),
+    path('words/', reading_views.word_list, name='word-list'),
+    path('words/<int:pk>/', reading_views.word_detail, name='word-detail'),
     path('practice/', lesson_views.practice, name='practice'),
+    path('chat/', lesson_views.chat, name='chat'),
+    path('chat/warm/', lesson_views.chat_warm, name='chat-warm'),
+    path('chat/transcribe/', lesson_views.chat_transcribe, name='chat-transcribe'),
+    path('chat/send/', lesson_views.chat_send, name='chat-send'),
     path('words/sync-anki/', lesson_views.word_sync_anki, name='word-sync-anki'),
     path('words/export.csv', lesson_views.word_export, name='word-export'),
     path('sources/new/', lesson_views.source_create, name='source-create'),

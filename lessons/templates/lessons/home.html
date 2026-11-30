@@ -1,19 +1,110 @@
 {% extends "lessons/base.html" %}
-{% block title %}Home · Chinese Lessons{% endblock %}
+{% block title %}Today · 學中文{% if not has_reviews %}
+<section class="card" id="import">
+  <h2>Bring over your Anki history</h2>
+  <p class="muted">Open Anki desktop (with AnkiConnect running), then run this once from the project folder. It copies every Anki answer into the review history of each word’s recognition card and schedules it from there. Anki itself isn’t changed, and running it again replaces the earlier import.</p>
+  <pre style="background:var(--paper);padding:12px 14px;border-radius:10px;overflow-x:auto"><code>uv run python manage.py import_anki_reviews</code></pre>
+</section>
+{% endif %}
+{% endblock %}
 {% block content %}
-<section class="card">
-  <h2>My stats</h2>
-  <p class="muted">For now, every lesson and its vocabulary count as learned.</p>
-  <div class="stats">
-    <a class="stat" href="{% url 'lesson-list' %}"><strong>{{ lesson_count }}</strong><span>Lessons</span></a>
-    <a class="stat" href="{% url 'word-list' %}"><strong>{{ word_count }}</strong><span>Words I know</span></a>
+<header class="page-header">
+  <div>
+    <p style="margin:0">{{ today|date:"l, j F" }}</p>
+    <h1><span lang="zh-Hant">你好</span>. Here’s where you are.</h1>
   </div>
-  <p><a href="{% url 'progress' %}">See progress over time</a></p>
+</header>
+
+<div class="grid-2">
+  <section class="hero">
+    <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px">
+      <div>
+        <div class="soft small">Review</div>
+        <div class="big">{% if due.total %}{{ due.total }} card{{ due.total|pluralize }}{% else %}All done{% endif %}</div>
+        <div class="soft">{% if due.total %}{{ due.due }} due · {{ due.new }} new{% else %}{{ forecast.1.count }} due tomorrow{% endif %}</div>
+      </div>
+      <span lang="zh-Hant" style="font:600 64px/1 var(--serif);color:#2e8574" aria-hidden="true">習</span>
+    </div>
+    <div class="hero-tiles">
+      <div><strong>{{ due.recognition }}</strong><span class="soft small">Recognition</span></div>
+      <div><strong>{{ due.writing }}</strong><span class="soft small">Writing</span></div>
+      <div><strong>{{ due.listening }}</strong><span class="soft small">Listening</span></div>
+    </div>
+    <div class="actions">
+      {% if due.total %}<a class="btn" href="{% url 'review' %}">Start review →</a>{% endif %}
+      {% if due.writing %}<a class="btn" href="{% url 'review' %}?skill=writing" style="background:#24796a;color:#fff">Writing only</a>{% endif %}
+      {% if not due.total and latest_with_words %}<a class="btn" href="{% url 'practice' %}?scope=lessons&amp;lesson={{ latest_with_words.pk }}">Practise “{{ latest_with_words.title }}” →</a>{% endif %}
+    </div>
+    <div class="soft small">{{ word_total }} words · {{ reviewing }} reviewing · {{ learning }} learning · {{ new }} not started{% if not has_reviews %} · <a href="#import" style="color:#fff">import your Anki history</a>{% endif %} · <a href="{% url 'review-settings' %}" style="color:#fff">settings</a>{% if due.held_back %} · {{ due.held_back }} more held back by your daily limit{% endif %}</div>
+  </section>
+
+  <section class="card" style="display:flex;flex-direction:column;gap:12px">
+    {% if latest_text %}
+      <div style="display:flex;justify-content:space-between;gap:12px">
+        <p class="eyebrow" style="margin:0">Latest transcript</p>
+        <span class="small muted">{{ latest_text.source.name }} · {{ latest_text.source.get_kind_display }}</span>
+      </div>
+      <h2 style="margin:0;font-size:24px">{{ latest_text.title }}</h2>
+      {% if sample %}
+        <blockquote class="quote" lang="zh">{% for piece in sample.segments %}{% if piece.hit %}<span class="hit">{{ piece.text }}</span>{% else %}{{ piece.text }}{% endif %}{% endfor %}</blockquote>
+      {% endif %}
+      <div class="actions" style="margin-top:auto;justify-content:space-between">
+        <span class="small muted">{{ latest_text.vocabulary.all|length }} lesson words highlighted</span>
+        <a href="{% url 'lesson-detail' latest_text.pk %}{% if sample %}#line-{{ sample.number }}{% endif %}" style="font-weight:600">Read it →</a>
+      </div>
+    {% else %}
+      <p class="eyebrow" style="margin:0">Transcripts</p>
+      <p class="muted">Add a lesson’s full text (lyrics, script or story) to read it here with your words highlighted.</p>
+    {% endif %}
+  </section>
+</div>
+
+<div class="grid-3">
+  <section class="card">
+    <h2>Keep missing</h2>
+    {% if missed %}
+      <ul class="list-rows">
+        {% for item in missed %}
+          <li><a href="{% url 'word-detail' item.word.pk %}"><span class="zh-big" lang="zh-Hant">{{ item.word.traditional }}</span><span class="muted small" style="flex:1">{{ item.word.pinyin }} · {{ item.word.english|truncatechars:28 }}</span><span class="pill pill-new">Again ×{{ item.count }}</span></a></li>
+        {% endfor %}
+      </ul>
+      <p class="small muted" style="margin-bottom:0">All skills, including imported Anki answers.</p>
+    {% else %}
+      <p class="muted">Words you answer “Again” most often will show up here.</p>
+    {% endif %}
+  </section>
+
+  <section class="card">
+    <h2>Recently added</h2>
+    {% if recent %}
+      <ul class="list-rows">
+        {% for lesson in recent %}
+          <li><a href="{% url 'lesson-detail' lesson.pk %}" style="flex-direction:column;align-items:flex-start;gap:0"><strong>{{ lesson.title }}</strong><span class="small muted">{{ lesson.source.name }} · {{ lesson.word_count }} word{{ lesson.word_count|pluralize }}{% if lesson.source_text %} · transcript{% endif %}</span></a></li>
+        {% endfor %}
+      </ul>
+    {% else %}
+      <p class="muted">No lessons yet.</p>
+    {% endif %}
+  </section>
+
+  <section class="card" style="display:flex;flex-direction:column;gap:12px">
+    <h2 style="margin:0">Journal idea</h2>
+    {% if journal_words %}
+      <p class="muted" style="margin:0">Write a few sentences using words from “{{ latest_with_words.title }}”:</p>
+      <div class="word-chips">
+        {% for word in journal_words %}<a href="{% url 'word-detail' word.pk %}" lang="zh-Hant" title="{{ word.pinyin }} · {{ word.english }}">{{ word.traditional }}</a>{% endfor %}
+      </div>
+    {% else %}
+      <p class="muted" style="margin:0">Write about your day in Chinese.</p>
+    {% endif %}
+    <a class="btn btn-ghost" href="{% url 'journal-create' %}" style="align-self:flex-start;margin-top:auto">Write an entry</a>
+  </section>
+</div>
+{% if not has_reviews %}
+<section class="card" id="import">
+  <h2>Bring over your Anki history</h2>
+  <p class="muted">Open Anki desktop (with AnkiConnect running), then run this once from the project folder. It copies every Anki answer into the review history of each word’s recognition card and schedules it from there. Anki itself isn’t changed, and running it again replaces the earlier import.</p>
+  <pre style="background:var(--paper);padding:12px 14px;border-radius:10px;overflow-x:auto"><code>uv run python manage.py import_anki_reviews</code></pre>
 </section>
-<section class="card">
-  <h2>Keep learning</h2>
-  <p>Review the vocabulary collected from your lessons or add another lesson.</p>
-  <a href="{% url 'lesson-list' %}"><button type="button" class="secondary">View lessons</button></a>
-  <a href="{% url 'lesson-create' %}"><button type="button">Add a lesson</button></a>
-</section>
+{% endif %}
 {% endblock %}

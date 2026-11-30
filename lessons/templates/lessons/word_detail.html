@@ -1,0 +1,111 @@
+{% extends "lessons/base.html" %}
+{% block title %}{{ word.traditional }} · 學中文{% endblock %}
+{% block content %}
+<div class="crumbs"><a href="{% url 'word-list' %}">Words</a> / <span lang="zh-Hant" style="color:var(--ink)">{{ word.traditional }}</span></div>
+
+<header class="card word-hero">
+  <div class="zh" lang="zh-Hant">{{ word.traditional }}</div>
+  <div style="flex:1;min-width:220px">
+    <div class="reading">{{ word.pinyin }}</div>
+    <div class="meaning">{{ word.english }}</div>
+    <div class="small muted">{% if word.simplified != word.traditional %}Simplified <span lang="zh-Hans">{{ word.simplified }}</span> · {% endif %}<span class="pill pill-{{ state }}">Recognition: {{ state_label }}</span></div>
+  </div>
+  <div class="actions">
+    <a class="btn btn-ghost" href="{% url 'admin:lessons_word_change' word.pk %}">Edit</a>
+  </div>
+</header>
+
+<div class="split">
+  <section class="card" style="display:flex;flex-direction:column;gap:14px">
+    <div style="display:flex;justify-content:space-between;align-items:baseline;gap:12px;flex-wrap:wrap">
+      <h2 style="margin:0">In your transcripts</h2>
+      {% if total_examples %}<span class="small muted">{{ total_examples }} line{{ total_examples|pluralize }}{% if total_examples > examples|length %}, showing {{ examples|length }}{% endif %} · found automatically</span>{% endif %}
+    </div>
+    {% for example in examples %}
+      <article class="example">
+        <div class="head">
+          <span><strong>{{ example.sentence.lesson.title }}</strong> <span class="muted">· {{ example.sentence.lesson.source.name }} · line {{ example.sentence.line }}</span></span>
+          <a href="{% url 'lesson-detail' example.sentence.lesson.pk %}#line-{{ example.sentence.line }}" style="font-weight:600;text-decoration:none">Open at this line →</a>
+        </div>
+        {% if example.sentence.before %}<p class="ctx" lang="zh">{{ example.sentence.before }}</p>{% endif %}
+        <p class="main-line" lang="zh">{% for piece in example.pieces %}{% if piece.hit %}<span class="hit">{{ piece.text }}</span>{% else %}{{ piece.text }}{% endif %}{% endfor %}</p>
+        {% if example.sentence.after %}<p class="ctx" lang="zh">{{ example.sentence.after }}</p>{% endif %}
+      </article>
+    {% empty %}
+      <p class="muted" style="margin:0">This word doesn’t appear in any full text yet. Examples show up here as you add transcripts and lyrics.</p>
+    {% endfor %}
+    {% if saved_sentences %}
+      <h3 style="margin-bottom:0">Saved lines</h3>
+      {% for sentence in saved_sentences %}
+        <article class="example">
+          <div class="head"><span><strong>{{ sentence.lesson.title }}</strong> <span class="muted">· saved by hand</span></span></div>
+          <p class="main-line journal-text" lang="zh" style="font-size:18px">{{ sentence.text }}</p>
+        </article>
+      {% endfor %}
+    {% endif %}
+  </section>
+
+  <aside style="display:flex;flex-direction:column;gap:16px">
+    <section class="card">
+      <p class="eyebrow">Review</p>
+      {% for item in cards %}
+        <div class="kv" style="align-items:center">
+          <span><strong>{{ item.label }}</strong><br><span class="small muted">{% if item.card.suspended %}Suspended{% elif item.card.due and item.key != "new" %}Due {{ item.card.due|date:"M j" }}{% if item.strength %} · strength {{ item.strength }}{% endif %}{% else %}Not started{% endif %} · {{ item.reviews }} answer{{ item.reviews|pluralize }}{% if item.lapses %}, {{ item.lapses }} Again{% endif %}</span></span>
+          <span style="display:flex;gap:8px;align-items:center">
+            <span class="pill pill-{{ item.key }}">{{ item.state }}</span>
+            <form method="post" action="{% url 'card-toggle' item.card.pk %}">{% csrf_token %}<button type="submit" class="link-button small">{% if item.card.suspended %}Resume{% else %}Suspend{% endif %}</button></form>
+          </span>
+        </div>
+      {% endfor %}
+      <p class="small muted" style="margin-bottom:0">Strength is how long until you’d have a 90% chance of still remembering it. Suspend a skill you don’t want to practise, such as writing a name.</p>
+    </section>
+
+    {% if history %}
+      <section class="card">
+        <p class="eyebrow">Recent answers</p>
+        {% for review in history %}
+          <div class="kv small"><span>{{ review.reviewed_at|date:"M j, Y" }} · {{ review.card.get_skill_display }}</span><span><strong class="grade-text-{{ review.rating }}">{{ review.get_rating_display }}</strong>{% if review.note %} · {{ review.note }}{% elif review.origin == "anki" %} · from Anki{% endif %}</span></div>
+        {% endfor %}
+      </section>
+    {% endif %}
+
+    {% if progress %}
+      <section class="card">
+        <p class="eyebrow">Anki snapshot</p>
+        <div class="kv"><span>State</span><strong>{{ progress.get_state_display }}</strong></div>
+        <div class="kv"><span>Answered</span><span>Answered {{ progress.answer_count }} time{{ progress.answer_count|pluralize }} · Again {{ progress.again_count }}</span></div>
+        {% if progress.interval_days %}<div class="kv"><span>Interval</span><span>{{ progress.interval_days }} day{{ progress.interval_days|pluralize }}</span></div>{% endif %}
+        {% if progress.last_reviewed_at %}<div class="kv"><span>Last reviewed</span><span>{{ progress.last_reviewed_at|date:"M j, Y" }}</span></div>{% endif %}
+      </section>
+    {% endif %}
+
+    <section class="card">
+      <p class="eyebrow">Taught in</p>
+      {% for lesson in lessons %}
+        <div class="kv"><a href="{% url 'lesson-detail' lesson.pk %}">{{ lesson.title }}</a><span class="muted small">{{ lesson.source.name }}</span></div>
+      {% empty %}
+        <p class="muted small" style="margin:0">Not part of any lesson’s vocabulary.</p>
+      {% endfor %}
+    </section>
+
+    {% if characters %}
+      <section class="card">
+        <p class="eyebrow">Characters</p>
+        <div class="char-tiles">
+          {% for item in characters %}
+            <div class="char-tile">
+              <div class="zh" lang="zh-Hant">{% if item.single %}<a href="{% url 'word-detail' item.single.pk %}" style="color:inherit;text-decoration:none">{{ item.char }}</a>{% else %}{{ item.char }}{% endif %}</div>
+              {% if item.single %}<div class="small muted">{{ item.single.pinyin }} · {{ item.single.english|truncatechars:24 }}</div>{% endif %}
+              {% if item.others %}
+                <div class="small" style="margin-top:6px;display:flex;flex-wrap:wrap;gap:4px 10px">{% for other in item.others %}<a href="{% url 'word-detail' other.pk %}" lang="zh-Hant" title="{{ other.pinyin }} · {{ other.english }}">{{ other.traditional }}</a>{% endfor %}</div>
+              {% else %}
+                <div class="small muted" style="margin-top:6px">No other words yet</div>
+              {% endif %}
+            </div>
+          {% endfor %}
+        </div>
+      </section>
+    {% endif %}
+  </aside>
+</div>
+{% endblock %}

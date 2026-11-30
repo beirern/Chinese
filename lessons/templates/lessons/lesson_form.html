@@ -1,14 +1,15 @@
 {% extends "lessons/base.html" %}
 {% block title %}{% if lesson %}Edit lesson{% else %}Add a lesson{% endif %} · Chinese Lessons{% endblock %}
 {% block content %}
+<div class="crumbs"><a href="{% url 'lesson-list' %}">Library</a> / {% if lesson %}<a href="{% url 'lesson-detail' lesson.pk %}">{{ lesson.title }}</a> / <span style="color:var(--ink)">Edit</span>{% else %}<span style="color:var(--ink)">Add a lesson</span>{% endif %}</div>
+<header class="page-header"><h1>{% if lesson %}Edit lesson{% else %}Add a lesson{% endif %}</h1></header>
 <section class="card">
-  <h2>{% if lesson %}Edit lesson{% else %}Add a lesson{% endif %}</h2>
-  <p class="muted">Choose the material this lesson comes from, then add its words. Existing matching words are reused when their simplified form and English meaning agree. If the same characters have a different saved reading, you will be asked to check it.</p>
+  <p class="muted" style="margin-top:0">Choose the material this lesson comes from, then add its words. Existing matching words are reused when their simplified form and English meaning agree. If the same characters have a different saved reading, you will be asked to check it.</p>
   <form method="post">
     {% csrf_token %}
     <fieldset><legend>Lesson source and context</legend>
       {{ lesson_form.non_field_errors }}
-      {% for field in lesson_form %}<div><label for="{{ field.id_for_label }}">{{ field.label }}</label>{{ field }}{{ field.help_text }}{{ field.errors }}</div>{% endfor %}
+      {% for field in lesson_form %}<div><label for="{{ field.id_for_label }}">{{ field.label }}</label>{{ field }}{% if field.help_text %}<p class="muted small" style="margin:4px 0 0">{{ field.help_text }}</p>{% endif %}{{ field.errors }}</div>{% endfor %}
       <p class="muted">Need another source? <a href="{% url 'source-create' %}">Add one first</a>.</p>
     </fieldset>
     <fieldset>
@@ -36,7 +37,7 @@
       </template>
       <button type="button" class="secondary" id="add-row">Add another row</button>
     </fieldset>
-    <button type="submit">{% if lesson %}Save changes{% else %}Save lesson{% endif %}</button>
+    <div class="actions"><button type="submit">{% if lesson %}Save changes{% else %}Save lesson{% endif %}</button>{% if lesson %}<a href="{% url 'lesson-detail' lesson.pk %}">Cancel</a>{% endif %}</div>
   </form>
 </section>
 <script>

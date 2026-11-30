@@ -7,9 +7,10 @@
 <script defer src="{% static 'lessons/practice.js' %}"></script>
 {% endblock %}
 {% block content %}
+<header class="page-header">
+  <div><h1>Practice</h1><p>Listen and write at your own pace. Nothing is scheduled or saved here; use <a href="{% url 'review' %}">Review</a> for that.</p></div>
+</header>
 <section class="card practice-page" data-mode="{{ mode }}">
-  <h2>Practice at your own pace</h2>
-  <p class="muted">Listen, write, and explore your lesson words. Stop whenever you like.</p>
   <details id="practice-selection">
     <summary>Choose words · {{ practice_words|length }} available</summary>
     <form method="get" id="practice-filter">

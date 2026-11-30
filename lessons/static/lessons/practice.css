@@ -8,8 +8,8 @@
 .practice-page #practice-filter { max-width: 650px; padding-bottom: 1rem; }
 .practice-page #practice-filter > div { margin-block: .8rem; }
 .practice-modes { display: flex; gap: .4rem; border-bottom: 1px solid #deded8; margin-top: 1.25rem; padding-bottom: .75rem; }
-.practice-modes button { background: transparent; color: #175b72; border: 1px solid #175b72; }
-.practice-modes button[aria-pressed="true"] { background: #175b72; color: white; }
+.practice-modes button { background: transparent; color: #1e6b5c; border: 1px solid #1e6b5c; }
+.practice-modes button[aria-pressed="true"] { background: #1e6b5c; color: white; }
 .practice-voice { display: grid; grid-template-columns: 1fr 110px; gap: .25rem .75rem; margin-block: 1rem; }
 .practice-voice label[for="practice-voice"] { grid-column: 1; grid-row: 1; }
 .practice-voice label[for="practice-speed"] { grid-column: 2; grid-row: 1; }
@@ -29,8 +29,8 @@
 .practice-answer details { margin-block: .75rem; }
 .practice-answer #guide-form, .practice-answer #guide-speed { max-width: 320px; }
 #guide-target { width: 260px; height: 260px; max-width: 100%; border: 1px solid #b9bfbd; }
-#guide-characters button { font-size: 1.3rem; background: white; color: #175b72; border: 1px solid #b9bfbd; }
-#guide-characters button[aria-pressed="true"] { border: 2px solid #175b72; background: #eef5f7; }
+#guide-characters button { font-size: 1.3rem; background: white; color: #1e6b5c; border: 1px solid #b9bfbd; }
+#guide-characters button[aria-pressed="true"] { border: 2px solid #1e6b5c; background: #e2eeea; }
 .practice-footnote { margin-top: 1.5rem; font-size: .9rem; }
 @media (max-width: 500px) {
   .practice-actions button { flex-grow: 1; }

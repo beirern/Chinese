@@ -1,0 +1,94 @@
+{% extends "lessons/base.html" %}
+{% load static %}
+{% block title %}Review · 學中文{% endblock %}
+{% block body_class %}focus{% endblock %}
+{% block sidebar %}{% endblock %}
+{% block extra_head %}
+{% if card.skill == "writing" %}<script defer src="{% static 'lessons/vendor/hanzi-writer-3.7.3.min.js' %}"></script>{% endif %}
+<script defer src="{% static 'lessons/review.js' %}"></script>
+{% endblock %}
+{% block content %}
+<div class="review-top">
+  <a class="close" href="{% url 'home' %}" aria-label="End session"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg></a>
+  <div class="bar" aria-hidden="true"><span style="width: {{ progress_percent }}%"></span></div>
+  <a class="small" href="{% url 'review-settings' %}">Settings</a>
+  <span class="small muted">{{ remaining.total }} left · {{ remaining.recognition }} recognition · {{ remaining.writing }} writing · {{ remaining.listening }} listening</span>
+</div>
+
+<section class="review-card" id="review-card" data-skill="{{ card.skill }}" data-form="{{ form }}" data-state="prompt">
+  <div class="corner left">
+    <span class="pill skill-pill">{{ card.get_skill_display }}</span>
+    <span class="pill pill-none">{{ card.get_state_display }}{% if last_seen %} · last seen {{ last_seen|timesince }} ago{% endif %}</span>
+  </div>
+  <div class="corner right"><a href="{% url 'word-detail' word.pk %}" target="_blank" rel="noopener">Word page</a></div>
+
+  {% if card.skill == "recognition" %}
+    <div class="review-prompt-zh" lang="zh-Hant">{{ word.traditional }}</div>
+  {% elif card.skill == "writing" %}
+    <div class="review-prompt-en">{{ word.english }}</div>
+    <p class="muted" style="margin:0">Write {{ characters|length }} character{{ characters|length|pluralize }}{% if lessons %} · from {{ lessons.0.title }}{% endif %}</p>
+    <div class="actions" style="justify-content:center">
+      <button type="button" class="secondary" data-action="speak">Hear it</button>
+      <button type="button" class="secondary" data-action="pinyin">Show pinyin</button>
+      <div class="seg" role="group" aria-label="Writing mode">
+        <button type="button" data-mode="screen" aria-pressed="true">On screen</button>
+        <button type="button" data-mode="paper" aria-pressed="false">On paper</button>
+      </div>
+    </div>
+    <p class="review-reading" id="pinyin-hint" hidden>{{ word.pinyin }}</p>
+    <div class="writing-boxes" id="writing-boxes" data-characters="{{ characters|join:'' }}">
+      {% for char in characters %}<div class="writing-box" aria-label="Writing box {{ forloop.counter }}"></div>{% endfor %}
+    </div>
+    <p class="small muted" id="writing-status" role="status">Draw each character with your mouse or trackpad. A wrong stroke flashes and doesn’t count.</p>
+  {% else %}
+    <button type="button" class="play-big" data-action="speak" aria-label="Play the word"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg></button>
+    <p style="font-size:20px;font-weight:600;margin:10px 0 0">Listen and think of the meaning</p>
+    <div class="actions" style="justify-content:center"><button type="button" class="secondary" data-action="speak-slow">Slower</button></div>
+  {% endif %}
+
+  <div id="answer" hidden style="display:flex;flex-direction:column;align-items:center;gap:6px;width:100%">
+    <div class="review-divider"></div>
+    {% if card.skill == "listening" %}<div class="review-prompt-zh" lang="zh-Hant" style="font-size:96px;margin-top:0">{{ word.traditional }}</div>{% elif card.skill == "writing" %}<div lang="zh-Hant" style="font:600 40px var(--serif)">{{ word.traditional }}</div>{% endif %}
+    <div style="display:flex;align-items:center;gap:12px">
+      <span class="review-reading">{{ word.pinyin }}</span>
+      <button type="button" class="round" data-action="speak" aria-label="Play pronunciation"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 5 6 9H2v6h4l5 4z"/><path d="M15.5 8.5a5 5 0 0 1 0 7M19 5a10 10 0 0 1 0 14"/></svg></button>
+    </div>
+    <div class="review-meaning">{{ word.english }}</div>
+    {% if word.simplified != word.traditional %}<div class="small muted">Simplified <span lang="zh-Hans">{{ word.simplified }}</span></div>{% endif %}
+    {% if example %}
+      <figure class="review-example">
+        <p lang="zh">{% for piece in example.pieces %}{% if piece.hit %}<span class="hit">{{ piece.text }}</span>{% else %}{{ piece.text }}{% endif %}{% endfor %}</p>
+        <figcaption class="small muted">{{ example.sentence.lesson.title }}</figcaption>
+      </figure>
+    {% endif %}
+    {% if card.skill == "writing" %}<p class="small muted" id="writing-result"></p>{% endif %}
+  </div>
+
+  <div style="margin-top:auto;padding-top:20px">
+    <button type="button" id="reveal">{% if card.skill == "writing" %}Show answer{% else %}Reveal{% endif %} <span class="kbd" style="border-color:rgba(255,255,255,.5)">Space</span></button>
+  </div>
+</section>
+
+<form method="post" action="{% url 'review-answer' card.pk %}" id="grade-form" hidden>
+  {% csrf_token %}
+  {% for skill in skills %}<input type="hidden" name="skill" value="{{ skill }}">{% endfor %}
+  <input type="hidden" name="duration_ms" id="duration">
+  <input type="hidden" name="note" id="note">
+  <div class="grades">
+    {% for grade in grades %}
+      <button type="submit" name="rating" value="{{ grade.value }}" class="grade-{{ grade.value }}"><strong>{{ grade.label }}</strong><span class="small">{{ grade.interval }}</span><span class="key">{{ grade.value }}</span></button>
+    {% endfor %}
+  </div>
+</form>
+
+<div class="actions small" style="justify-content:space-between">
+  <span class="muted">Space reveals · 1–4 grade · Z undoes</span>
+  {% if can_undo %}
+    <form method="post" action="{% url 'review-undo' %}" id="undo-form">
+      {% csrf_token %}
+      {% for skill in skills %}<input type="hidden" name="skill" value="{{ skill }}">{% endfor %}
+      <button type="submit" class="link-button">Undo last answer</button>
+    </form>
+  {% endif %}
+</div>
+{% endblock %}

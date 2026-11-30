@@ -1,0 +1,62 @@
+{% extends "lessons/base.html" %}
+{% block title %}Review settings · 學中文{% endblock %}
+{% block content %}
+<div class="crumbs"><a href="{% url 'review' %}">Review</a> / <span style="color:var(--ink)">Settings</span></div>
+<header class="page-header">
+  <div><h1>Review settings</h1><p>How many cards you see each day and how far apart reviews are spaced.</p></div>
+  <div class="actions"><a class="btn" href="{% url 'review' %}">Start review</a></div>
+</header>
+
+<div class="split">
+  <form method="post" class="card" style="display:flex;flex-direction:column;gap:6px">
+    {% csrf_token %}
+    {% if form.non_field_errors %}<div class="errors">{{ form.non_field_errors }}</div>{% endif %}
+
+    <h2>Each day</h2>
+    <div class="grid-2" style="gap:16px">
+      {% for field in form %}{% if field.name == "new_cards_per_day" or field.name == "max_reviews_per_day" %}
+        <div><label for="{{ field.id_for_label }}">{{ field.label }}</label>{{ field }}<p class="muted small" style="margin:4px 0 0">{{ field.help_text }}</p>{{ field.errors }}</div>
+      {% endif %}{% endfor %}
+    </div>
+
+    <h2 style="margin-top:18px">Skills</h2>
+    <p class="muted small" style="margin:0">Switched-off skills keep their history and simply don’t come up. Single words can also be suspended per skill on their word page.</p>
+    <div class="chips" style="gap:18px;margin:6px 0">
+      {% for field in form %}{% if field.name == "recognition_enabled" or field.name == "writing_enabled" or field.name == "listening_enabled" %}
+        <label style="display:inline-flex;gap:8px;align-items:center;font-weight:500">{{ field }} {{ field.label }}</label>
+      {% endif %}{% endfor %}
+    </div>
+
+    <h2 style="margin-top:18px">Spacing</h2>
+    <div class="grid-2" style="gap:16px">
+      {% for field in form %}{% if field.name == "desired_retention" or field.name == "maximum_interval_days" or field.name == "learning_steps" or field.name == "relearning_steps" %}
+        <div><label for="{{ field.id_for_label }}">{{ field.label }}</label>{{ field }}<p class="muted small" style="margin:4px 0 0">{{ field.help_text }}</p>{{ field.errors }}</div>
+      {% endif %}{% endfor %}
+    </div>
+    <p class="muted small">Retention 0.90 is the default. 0.85 gives roughly 1.5× longer gaps and noticeably fewer reviews; 0.95 roughly halves the gaps.</p>
+
+    <label style="display:flex;gap:8px;align-items:flex-start;font-weight:500;margin-top:8px">{{ form.reschedule }} <span>{{ form.reschedule.label }}<br><span class="muted small">Recomputes each card from its full answer history, including imported Anki answers. Without it, new settings apply from each card’s next answer.</span></span></label>
+
+    <div class="actions" style="margin-top:12px"><button type="submit">Save settings</button><span class="small muted">Last changed {{ settings.updated_at|date:"M j, Y g:i A" }}</span></div>
+  </form>
+
+  <aside style="display:flex;flex-direction:column;gap:16px">
+    <section class="card">
+      <p class="eyebrow">Today</p>
+      <p style="margin:0"><strong style="font-size:28px">{{ backlog }}</strong> review{{ backlog|pluralize }} due by tonight.</p>
+      {% if days_to_clear %}
+        <p class="muted small">With a limit of {{ settings.max_reviews_per_day }} a day, the most overdue come first and the backlog clears in about {{ days_to_clear }} day{{ days_to_clear|pluralize }} (plus whatever falls due meanwhile).</p>
+      {% else %}
+        <p class="muted small">There’s no daily limit, so all of them are in today’s queue. Set a limit to spread a backlog over several days.</p>
+      {% endif %}
+    </section>
+    <section class="card">
+      <p class="eyebrow">Due over the next 14 days</p>
+      <div class="forecast" role="img" aria-label="Reviews due per day for the next 14 days">
+        {% for day in forecast %}<div title="{{ day.day|date:'M j' }}: {{ day.count }}"><span>{{ day.count|default:"" }}</span><span class="col" style="height: {{ day.height }}%"></span><span>{{ day.day|date:"j" }}</span></div>{% endfor %}
+      </div>
+      <p class="muted small" style="margin-bottom:0">The first bar includes overdue cards, without any daily limit.</p>
+    </section>
+  </aside>
+</div>
+{% endblock %}

@@ -160,8 +160,8 @@
       const faster = $("guide-speed").value === "fast";
       writer = HanziWriter.create("guide-target", character, {
         width: size, height: size, padding: 18,
-        strokeColor: "#20252b", outlineColor: "#deded8", drawingColor: "#175b72",
-        highlightColor: "#175b72", showCharacter: true, showOutline: true,
+        strokeColor: "#20252b", outlineColor: "#deded8", drawingColor: "#1e6b5c",
+        highlightColor: "#1e6b5c", showCharacter: true, showOutline: true,
         strokeAnimationSpeed: faster ? 2.5 : 1,
         delayBetweenStrokes: faster ? 80 : 500,
         charDataLoader: () => data,
