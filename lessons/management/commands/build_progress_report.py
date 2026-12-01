@@ -1,6 +1,7 @@
 """Build the public report from this machine's lesson and Anki data."""
 
 import os
+import shutil
 import tempfile
 from pathlib import Path
 
@@ -115,6 +116,9 @@ class Command(BaseCommand):
         self._write_file(output / "public_report.css", css)
         self._write_file(output / "public_report.js", javascript)
         self._write_file(output / "index.html", html)
+        static_dir = Path(__file__).resolve().parents[2] / "static/lessons"
+        for icon in ("favicon.ico", "favicon.svg", "apple-touch-icon.png"):
+            shutil.copyfile(static_dir / icon, output / icon)
         self.stdout.write(self.style.SUCCESS(f"Built report: {output / 'index.html'}"))
 
     @staticmethod
