@@ -39,6 +39,20 @@ def pinyin_marks(reading):
     return re.sub(r"([A-Za-züÜ:]+)([0-5])", syllable, reading)
 
 
+def main_entry(entries):
+    """CC-CEDICT lists surnames and place names first (師 Shī); prefer an ordinary entry."""
+    return next((e for e in entries if not e["pinyin"][:1].isupper()), entries[0])
+
+
+def short_definition(entry, limit=200):
+    """Up to three meanings, without cross-references, variants and measure words."""
+    meanings = [
+        d for d in entry["definitions"]
+        if d and not d.startswith(("variant of", "old variant", "CL:", "see ", "Taiwan pr."))
+    ]
+    return ("; ".join(meanings[:3]) or "; ".join(entry["definitions"]))[:limit]
+
+
 @cache
 def dictionary():
     entries = defaultdict(list)

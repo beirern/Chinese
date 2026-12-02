@@ -1,0 +1,127 @@
+{% extends "lessons/base.html" %}
+{% block title %}{% firstof job.title job.video_title "Import" %} · 學中文{% endblock %}
+{% block content %}
+<div class="crumbs"><a href="{% url 'lesson-list' %}">Library</a> / <a href="{% url 'lesson-import' %}">Import a video</a> / <span style="color:var(--ink)">{% firstof job.title job.video_title job.filename "New import" %}</span></div>
+<header class="page-header">
+  <div>
+    <h1 lang="zh-Hant">{% firstof job.title job.video_title job.filename "New import" %}</h1>
+    <p>{% if job.video_title and job.title %}{{ job.video_title }} · {% endif %}{% if source %}{{ source }} · {% endif %}{% if job.url %}<a href="{{ job.url }}" target="_blank" rel="noopener">Open video</a>{% else %}{{ job.filename }}{% endif %}</p>
+  </div>
+</header>
+
+{% if job.status == "failed" %}
+  <section class="card">
+    <p class="error" style="margin-top:0"><strong>The import failed.</strong> {{ job.error }}</p>
+    <p><a href="{% url 'lesson-import' %}">Try another import</a></p>
+  </section>
+{% elif job.status != "done" %}
+  <section class="card" id="progress" data-status="{{ job.status }}" data-url="{% url 'lesson-import-status' job.id %}?format=json">
+    <ol class="import-steps">
+      {% for key, label in steps %}<li data-step="{{ key }}">{{ label }}</li>{% endfor %}
+    </ol>
+    <p class="muted small" style="margin-bottom:0">You can leave this page. The import keeps running while the site is running and appears under Recent imports.</p>
+  </section>
+  <script>
+    (() => {
+      const box = document.getElementById("progress");
+      const order = [...box.querySelectorAll("[data-step]")].map((li) => li.dataset.step);
+      const show = (status) => box.querySelectorAll("[data-step]").forEach((li) => {
+        const i = order.indexOf(li.dataset.step), current = order.indexOf(status);
+        li.className = i < current ? "done" : i === current ? "current" : "";
+      });
+      show(box.dataset.status);
+      const poll = async () => {
+        try {
+          const data = await (await fetch(box.dataset.url)).json();
+          if (data.status === "done" || data.status === "failed") return location.reload();
+          show(data.status);
+        } catch (error) { /* the server may be restarting; try again */ }
+        setTimeout(poll, 3000);
+      };
+      setTimeout(poll, 3000);
+    })();
+  </script>
+{% else %}
+  {% for note in job.notes %}<p class="messages"><span class="error">{{ note }}</span></p>{% endfor %}
+  <section class="card">
+    {% if job.description %}<p style="margin-top:0">{{ job.description }}</p>{% endif %}
+    <p class="muted small" style="margin-bottom:0">{{ lines|length }} lines{% if job.cleaned %}, corrected by Codex{% endif %}{% if uncertain_count %} · {{ uncertain_count }} line{{ uncertain_count|pluralize }} marked uncertain (highlighted in the transcript below){% endif %} · {{ words|length }} words you haven’t started yet.</p>
+  </section>
+
+  <form method="post" id="word-picker" style="margin-top:20px">
+    {% csrf_token %}
+    <div class="page-header" style="margin-bottom:10px">
+      <div><h2 style="margin:0">Pick words to study</h2><p class="muted small" style="margin:4px 0 0">Every multi-character word and the 20 most frequent single characters are ticked; names are not. Checked words become the lesson’s vocabulary, with review cards. You can still change their pinyin and meaning in the lesson form. Meanings come from CC-CEDICT and may not fit this context.</p></div>
+    </div>
+    <div class="chips" style="margin-bottom:10px">
+      <button type="button" class="secondary" id="pick-top">Select 20 most frequent</button>
+      <button type="button" class="secondary" id="pick-none">Clear</button>
+      <label class="small" style="display:inline-flex;gap:6px;align-items:center;margin:0 0 0 8px;font-weight:500"><input type="checkbox" id="show-names"> Show names</label>
+      <label class="small" style="display:inline-flex;gap:6px;align-items:center;margin:0 0 0 8px;font-weight:500"><input type="checkbox" id="show-single" checked> Single characters</label>
+      <span class="chip-sep"></span>
+      <strong class="small" id="pick-count">0 selected</strong>
+    </div>
+    <div class="table-wrap"><table class="import-words">
+      <thead><tr><th></th><th>Word</th><th>Pinyin</th><th>Meaning</th><th class="num">Times</th><th>First heard</th></tr></thead>
+      <tbody>
+      {% for word in words %}
+        <tr data-name="{{ word.name|yesno:'1,' }}" data-single="{% if word.traditional|length == 1 %}1{% endif %}">
+          <td><input type="checkbox" name="word" value="{{ word.index }}" id="w{{ word.index }}" aria-label="Study {{ word.traditional }}"{% if word.checked %} checked{% endif %}></td>
+          <td class="zh"><label for="w{{ word.index }}" lang="zh-Hant">{{ word.traditional }}</label>{% if word.saved %} <span class="pill pill-none" title="Already saved from another lesson; its review hasn't started">saved</span>{% endif %}{% if word.name %} <span class="pill pill-none">name</span>{% endif %}</td>
+          <td>{{ word.pinyin }}</td>
+          <td class="small">{{ word.english }}</td>
+          <td class="num">{{ word.count }}</td>
+          <td class="line" lang="zh-Hant">{% if word.time_url %}<a href="{{ word.time_url }}" target="_blank" rel="noopener" class="small">{{ word.time }}</a>{% else %}<span class="small muted">{{ word.time }}</span>{% endif %} {{ word.line }}</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table></div>
+    <div class="actions" style="margin-top:14px"><button type="submit">Continue to lesson form</button><span class="muted small">Nothing is saved until you save the lesson.</span></div>
+  </form>
+
+  <section style="margin-top:28px">
+    <h2>Transcript</h2>
+    <div class="transcript no-speakers" lang="zh-Hant">
+      {% for line in lines %}
+        <div class="tline{% if line.uncertain %} uncertain{% endif %}"{% if line.uncertain %} title="The correction step was unsure about this line"{% endif %}>
+          {% if line.time_url %}<a class="time" href="{{ line.time_url }}" target="_blank" rel="noopener">{{ line.time }}</a>{% else %}<span class="time">{{ line.time }}</span>{% endif %}
+          <span class="text">{{ line.text }}</span>
+        </div>
+      {% endfor %}
+    </div>
+  </section>
+  <script>
+    (() => {
+      const form = document.getElementById("word-picker");
+      const rows = [...form.querySelectorAll("tbody tr")];
+      const showNames = document.getElementById("show-names");
+      const showSingle = document.getElementById("show-single");
+      const count = document.getElementById("pick-count");
+      const visible = (row) => !row.hidden;
+      const update = () => { count.textContent = `${form.querySelectorAll("input[name=word]:checked").length} selected`; };
+      const filter = () => {
+        rows.forEach((row) => {
+          const checked = row.querySelector("input").checked;
+          row.hidden = !checked && ((row.dataset.name && !showNames.checked) || (row.dataset.single && !showSingle.checked));
+        });
+      };
+      document.getElementById("pick-top").addEventListener("click", () => {
+        let added = 0;
+        for (const row of rows) {
+          const box = row.querySelector("input");
+          if (added >= 20) break;
+          if (visible(row) && !box.checked) { box.checked = true; added++; }
+        }
+        update();
+      });
+      document.getElementById("pick-none").addEventListener("click", () => {
+        rows.forEach((row) => { row.querySelector("input").checked = false; });
+        filter(); update();
+      });
+      [showNames, showSingle].forEach((box) => box.addEventListener("change", filter));
+      form.addEventListener("change", update);
+      filter(); update();
+    })();
+  </script>
+{% endif %}
+{% endblock %}

@@ -10,7 +10,7 @@ from django import forms
 from django.contrib import messages
 from django.db.models import Count, Max
 from django.db.models.functions import TruncDate
-from django.http import HttpResponse, JsonResponse, StreamingHttpResponse
+from django.http import Http404, HttpResponse, JsonResponse, StreamingHttpResponse
 from django.db import transaction
 from django.forms import formset_factory
 from django.shortcuts import get_object_or_404, redirect, render
@@ -18,12 +18,13 @@ from django.urls import reverse
 from django.utils import timezone
 from django.views.decorators.http import require_POST
 
-from . import speech
+from . import media_import, speech
 from .chat import CHAT_MODEL, CHAT_PROVIDER, ChatError, stream_reply, warm_up
 from .anki_sync import AnkiSyncError, sync_anki_progress
 from .anki_fields import with_anki_context, word_anki_fields
 from .models import AnkiProgress, JournalEntry, Lesson, Source, Word
 from .forms import JournalEntryForm
+from .transcripts import format_time, video_time_url
 
 
 def chat(request):
@@ -422,8 +423,101 @@ def word_export(request):
     return response
 
 
-def lesson_create(request):
+class LessonImportForm(forms.Form):
+    url = forms.URLField(required=False, label="YouTube link")
+    audio = forms.FileField(required=False, label="Or an audio file", help_text="MP3, M4A, WAV, or a video file.")
+    source = forms.ModelChoiceField(queryset=Source.objects.all(), label="Source", help_text="The lesson will be saved under this source.")
+    hint = forms.CharField(
+        required=False, label="Names and context (optional)",
+        widget=forms.Textarea(attrs={"rows": 2, "lang": "zh-Hant"}),
+        help_text="Helps the correction step spell names correctly, for example 哪吒、李靖、陳塘關.",
+    )
+
+    def clean(self):
+        data = super().clean()
+        if bool(data.get("url")) == bool(data.get("audio")):
+            raise forms.ValidationError("Give either a YouTube link or an audio file.")
+        return data
+
+
+def lesson_import(request):
     if request.method == "POST":
+        form = LessonImportForm(request.POST, request.FILES)
+        if form.is_valid():
+            data = form.cleaned_data
+            job = media_import.create_job(
+                source_id=data["source"].pk, url=data["url"], upload=data["audio"], hint=data["hint"].strip(),
+            )
+            media_import.start_job(job)
+            return redirect("lesson-import-status", job_id=job["id"])
+    else:
+        initial = {}
+        if Source.objects.count() == 1:
+            initial["source"] = Source.objects.first()
+        form = LessonImportForm(initial=initial)
+    return render(request, "lessons/lesson_import.html", {"form": form, "jobs": media_import.recent_jobs()})
+
+
+def _import_job(job_id):
+    try:
+        return media_import.mark_if_interrupted(media_import.load_job(job_id))
+    except KeyError:
+        raise Http404("No such import.")
+
+
+def lesson_import_status(request, job_id):
+    job = _import_job(job_id)
+    if request.method == "POST" and job["status"] == "done":
+        words = job.get("words", [])
+        chosen = sorted({int(i) for i in request.POST.getlist("word") if i.isdigit() and int(i) < len(words)})
+        media_import.update_job(job, selected=chosen)
+        return redirect(f"{reverse('lesson-create')}?import={job['id']}")
+    step = media_import.STEPS.get(job["status"], job["status"])
+    if request.GET.get("format") == "json":
+        return JsonResponse({"status": job["status"], "step": step, "error": job.get("error", "")})
+    source = Source.objects.filter(pk=job.get("source_id")).first()
+    words = job.get("words", [])
+    selected = set(job["selected"] if "selected" in job else media_import.default_selection(words))
+
+    def timed(item):
+        return {**item, "time": format_time(item["t"]), "time_url": video_time_url(job.get("url", ""), item["t"])}
+
+    words = [{**timed(word), "index": i, "checked": i in selected} for i, word in enumerate(words)]
+    lines = [timed(line) for line in job.get("lines", [])]
+    return render(request, "lessons/lesson_import_status.html", {
+        "job": job, "step": step, "source": source,
+        "steps": [(key, label) for key, label in media_import.STEPS.items() if key not in ("done", "failed")],
+        "words": words, "lines": lines,
+        "uncertain_count": sum(1 for line in lines if line.get("uncertain")),
+    })
+
+
+def import_prefill(job):
+    """Initial lesson form and word rows from a finished import."""
+    lesson_initial = {
+        "source": job.get("source_id"),
+        "title": job.get("title") or job.get("video_title") or job.get("filename", ""),
+        "description": job.get("description", ""),
+        "source_text": media_import.source_text(job.get("lines", [])),
+        "source_text_url": job.get("url", ""),
+    }
+    words = job.get("words", [])
+    rows = [
+        {key: words[i][key] for key in ("traditional", "simplified", "pinyin", "english")}
+        for i in job.get("selected", []) if i < len(words)
+    ]
+    return lesson_initial, rows
+
+
+def lesson_create(request):
+    import_job = None
+    if request.method == "POST":
+        # Line translations come from the import, not the form.
+        if request.POST.get("import"):
+            try:
+                import_job = media_import.load_job(request.POST["import"])
+            except KeyError:
+                import_job = None
         lesson_form = LessonForm(request.POST)
         entry_formset = LessonWordFormSet(request.POST, prefix="words")
         lesson_valid = lesson_form.is_valid()
@@ -473,7 +567,11 @@ def lesson_create(request):
 
             if valid:
                 with transaction.atomic():
-                    lesson = lesson_form.save()
+                    lesson = lesson_form.save(commit=False)
+                    if import_job:
+                        lesson.translations = import_job.get("translations", {})
+                    lesson.save()
+                    lesson_form.save_m2m()
                     for form in entries:
                         data = form.cleaned_data
                         word, _ = Word.objects.get_or_create(
@@ -485,15 +583,21 @@ def lesson_create(request):
                 messages.success(request, f'Created “{lesson.title}” with {len(entries)} vocabulary entries.')
                 return redirect("lesson-detail", pk=lesson.pk)
     else:
-        initial = {}
+        initial, rows = {}, []
         if Source.objects.count() == 1:
             initial["source"] = Source.objects.first()
+        if request.GET.get("import"):
+            import_job = _import_job(request.GET["import"])
+            if import_job["status"] != "done":
+                return redirect("lesson-import-status", job_id=import_job["id"])
+            initial, rows = import_prefill(import_job)
         lesson_form = LessonForm(initial=initial)
-        entry_formset = LessonWordFormSet(prefix="words")
+        entry_formset = LessonWordFormSet(prefix="words", initial=rows)
 
     return render(request, "lessons/lesson_form.html", {
         "lesson_form": lesson_form,
         "entry_formset": entry_formset,
+        "import_job": import_job,
     })
 
 

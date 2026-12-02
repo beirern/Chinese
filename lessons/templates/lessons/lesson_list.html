@@ -22,17 +22,22 @@
     <a class="chip" href="?{% if kind %}kind={{ kind }}{% endif %}{% if not with_text %}{% if kind %}&amp;{% endif %}transcript=1{% endif %}"{% if with_text %} aria-current="true"{% endif %}>Has transcript</a>
   </nav>
 
+  {% if shelves|length > 1 %}<div class="shelf-tools"><button type="button" class="btn-link small" id="shelf-toggle">Expand all</button></div>{% endif %}
   {% for shelf in shelves %}
-    <section class="shelf">
-      <div class="shelf-head">
+    <details class="shelf" data-key="{{ shelf.key }}">
+      <summary class="shelf-head">
+        <span class="shelf-chevron" aria-hidden="true"></span>
         {% if shelf.songs %}
           <h2>Songs</h2><span class="small muted">{{ shelf.lessons|length }} song{{ shelf.lessons|length|pluralize }}</span>
         {% else %}
           <h2>{{ shelf.source.name }}</h2>
-          <span class="small muted">{{ shelf.source.get_kind_display }}{% if shelf.source.creator %} · {{ shelf.source.creator }}{% endif %} · {{ shelf.lessons|length }} lesson{{ shelf.lessons|length|pluralize }}</span>
-          {% if shelf.source.url %}<a class="small" href="{{ shelf.source.url }}">Original material</a>{% endif %}
+          <span class="small muted">{{ shelf.source.get_kind_display }}{% if shelf.source.creator %} · {{ shelf.source.creator }}{% endif %} · {{ shelf.lessons|length }} lesson{{ shelf.lessons|length|pluralize }}{% if shelf.with_text %} · {{ shelf.with_text }} with {% if shelf.source.kind == "video" %}transcript{% else %}text{% endif %}{% endif %}</span>
         {% endif %}
-      </div>
+        {% if shelf.known_percent is not None %}
+          <span class="shelf-progress small muted" title="Share of these lessons’ words you are learning or reviewing"><span class="meter" aria-hidden="true"><span style="width: {{ shelf.known_percent }}%"></span></span>{{ shelf.known_percent }}%</span>
+        {% endif %}
+      </summary>
+      {% if not shelf.songs and shelf.source.url %}<p class="small" style="margin:0"><a href="{{ shelf.source.url }}">Original material</a></p>{% endif %}
       {% if shelf.lessons %}
         <div class="tiles">
           {% for lesson in shelf.lessons %}
@@ -47,10 +52,32 @@
       {% else %}
         <p class="muted small">No lessons from this source yet. <a href="{% url 'lesson-create' %}">Add one</a>.</p>
       {% endif %}
-    </section>
+    </details>
   {% empty %}
     <p class="muted">No lessons match this filter.</p>
   {% endfor %}
+  <script>
+    (() => {
+      // Sources start collapsed; remember which ones were left open.
+      const key = "library-open-shelves";
+      const shelves = [...document.querySelectorAll("details.shelf")];
+      let open;
+      try { open = new Set(JSON.parse(localStorage.getItem(key) || "[]")); } catch { open = new Set(); }
+      shelves.forEach((shelf) => { shelf.open = open.has(shelf.dataset.key); });
+      const toggle = document.getElementById("shelf-toggle");
+      const label = () => { if (toggle) toggle.textContent = shelves.every((s) => s.open) ? "Collapse all" : "Expand all"; };
+      const save = () => {
+        localStorage.setItem(key, JSON.stringify(shelves.filter((s) => s.open).map((s) => s.dataset.key)));
+        label();
+      };
+      shelves.forEach((shelf) => shelf.addEventListener("toggle", save));
+      toggle?.addEventListener("click", () => {
+        const expand = !shelves.every((s) => s.open);
+        shelves.forEach((shelf) => { shelf.open = expand; });
+      });
+      label();
+    })();
+  </script>
   <p class="small muted">The percentage is the share of a lesson’s words whose recognition card you are learning or reviewing.</p>
 {% else %}
   <section class="card"><p>No sources yet. <a href="{% url 'source-create' %}">Add your textbook, song or video</a>, then create its first lesson.</p></section>

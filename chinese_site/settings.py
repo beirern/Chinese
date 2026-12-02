@@ -143,3 +143,7 @@ MAILERS = {
         'BACKEND': 'django.core.mail.backends.console.EmailBackend',
     },
 }
+
+# Lesson forms send about five fields per word, and imported videos can have
+# several hundred words; Django's default limit is 1,000 fields.
+DATA_UPLOAD_MAX_NUMBER_FIELDS = 10000

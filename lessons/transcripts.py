@@ -22,6 +22,16 @@ SPEAKER_RE = re.compile(r"^([^\s：:（(“「『]{1,12})[：:](.*)$")
 PAREN_RE = re.compile(r"（[^）]*）|\([^)]*\)")
 SENTENCE_RE = re.compile(rf".*?(?:[{TERMINAL}]+|\.{{3,}})[{CLOSERS}]*|.+$")
 HAN_RE = re.compile(r"[㐀-鿿]")
+HAN_RUN_RE = re.compile(r"[㐀-鿿]+")
+# A leading [mm:ss], [mm:ss.s] or [h:mm:ss], optionally with an end time
+# ([mm:ss.s-mm:ss.s]), as in imported video transcripts.
+_CLOCK = r"(?:(\d+):)?(\d{1,2}):(\d{2}(?:\.\d+)?)"
+TIME_RE = re.compile(rf"^\[{_CLOCK}(?:-{_CLOCK})?\]\s*")
+
+
+def _seconds(hours, minutes, secs):
+    value = int(hours or 0) * 3600 + int(minutes) * 60 + float(secs)
+    return int(value) if value == int(value) else value
 
 
 def fold(text):
@@ -64,6 +74,49 @@ class Line:
     text: str
     speaker: str = ""
     segments: list = field(default_factory=list)
+    seconds: float | None = None  # where the line starts in the video, if timestamped
+    end_seconds: float | None = None  # where the speech ends, when the text says
+    time_url: str = ""
+
+    @property
+    def time(self):
+        return "" if self.seconds is None else format_time(self.seconds)
+
+
+def format_time(seconds, precise=False):
+    """mm:ss (h:mm:ss from an hour on); `precise` adds tenths of a second (mm:ss.s)."""
+    whole = int(seconds)
+    hours, rest = divmod(whole, 3600)
+    text = f"{hours}:{rest // 60:02d}:{rest % 60:02d}" if hours else f"{rest // 60:02d}:{rest % 60:02d}"
+    if precise:
+        text += f".{min(9, round((seconds - whole) * 10))}"
+    return text
+
+
+def max_match(run, forms, longest):
+    """Split a run of Chinese characters into words found in `forms` (folded).
+
+    Runs forward and backward maximum matching and keeps the result with fewer
+    words, then fewer single characters, then the backward one: 大國師 becomes
+    大|國師, not 大國|師. Characters not in `forms` come back as single tokens.
+    """
+    folded = fold(run)
+
+    def match(backward):
+        tokens, end = [], len(run)
+        index = end if backward else 0
+        while (index > 0) if backward else (index < end):
+            for size in range(min(longest, index if backward else end - index), 0, -1):
+                start = index - size if backward else index
+                if size == 1 or folded[start:start + size] in forms:
+                    tokens.append(run[start:start + size])
+                    index += -size if backward else size
+                    break
+        return tokens[::-1] if backward else tokens
+
+    forward, backward = match(False), match(True)
+    score = lambda tokens: (len(tokens), sum(1 for token in tokens if len(token) == 1))
+    return forward if score(forward) < score(backward) else backward
 
 
 def _ends_sentence(text):
@@ -76,10 +129,11 @@ def parse_text(text, *, is_song=False):
     Songs keep one line per lyric line. Other texts rejoin lines that were
     wrapped in the middle of a sentence (common in PDF copies). A leading
     "Name：" is read as a speaker only when most lines look like a script, so
-    prose such as 他說：“…” is left alone.
+    prose such as 他說：“…” is left alone. A leading [mm:ss] timestamp is kept
+    as the line's start time, and a timestamped line always starts a new line.
     """
     raw_lines = [line.strip() for line in text.replace("\r\n", "\n").split("\n")]
-    nonblank = [line for line in raw_lines if line]
+    nonblank = [TIME_RE.sub("", line) for line in raw_lines if line]
     speaker_lines = sum(1 for line in nonblank if SPEAKER_RE.match(line))
     is_script = not is_song and nonblank and speaker_lines / len(nonblank) >= 0.3
 
@@ -90,6 +144,15 @@ def parse_text(text, *, is_song=False):
             if blocks and not isinstance(blocks[-1], (Break, Heading)):
                 blocks.append(Break())
             continue
+        seconds = end_seconds = None
+        time_match = TIME_RE.match(line)
+        if time_match:
+            parts = time_match.groups()
+            seconds = _seconds(*parts[:3])
+            end_seconds = _seconds(*parts[3:]) if parts[4] else None
+            line = line[time_match.end():]
+            if not line:
+                continue
         if MARKER_RE.match(line):
             continue
         if CHAPTER_RE.match(line):
@@ -105,6 +168,7 @@ def parse_text(text, *, is_song=False):
         previous = blocks[-1] if blocks else None
         if (
             not is_song
+            and seconds is None
             and isinstance(previous, Line)
             and not speaker_match
             and not _ends_sentence(previous.text)
@@ -112,9 +176,10 @@ def parse_text(text, *, is_song=False):
             previous.text += line
             continue
         if speaker_match:
-            blocks.append(Line(0, speaker_match.group(2).strip(), speaker=speaker_match.group(1)))
+            blocks.append(Line(0, speaker_match.group(2).strip(), speaker=speaker_match.group(1),
+                               seconds=seconds, end_seconds=end_seconds))
         else:
-            blocks.append(Line(0, line))
+            blocks.append(Line(0, line, seconds=seconds, end_seconds=end_seconds))
     while blocks and isinstance(blocks[-1], Break):
         blocks.pop()
     number = 0
@@ -246,6 +311,20 @@ def line_segments(text, matcher, prefer=frozenset(), simplified=None):
 
 def lesson_prefer(lesson):
     return frozenset(word.pk for word in lesson.vocabulary.all())
+
+
+def video_time_url(url, seconds):
+    """A link to `seconds` into a YouTube video, or '' for other URLs."""
+    if not re.match(r"https?://(www\.|m\.)?(youtube\.com/watch|youtu\.be/)", url or ""):
+        return ""
+    url = re.sub(r"([?&])t=\d+s?&?", r"\1", url).rstrip("?&")
+    return f"{url}{'&' if '?' in url else '?'}t={max(0, int(seconds) - 1)}s"
+
+
+def youtube_id(url):
+    """The video id of a YouTube watch or youtu.be link, or ''."""
+    match = re.match(r"https?://(?:(?:www\.|m\.)?youtube\.com/watch\?(?:.*&)?v=|youtu\.be/)([\w-]{11})", url or "")
+    return match.group(1) if match else ""
 
 
 def parse_lesson(lesson):

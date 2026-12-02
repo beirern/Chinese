@@ -47,5 +47,7 @@ urlpatterns = [
     path('words/export.csv', lesson_views.word_export, name='word-export'),
     path('sources/new/', lesson_views.source_create, name='source-create'),
     path('lessons/new/', lesson_views.lesson_create, name='lesson-create'),
+    path('lessons/import/', lesson_views.lesson_import, name='lesson-import'),
+    path('lessons/import/<str:job_id>/', lesson_views.lesson_import_status, name='lesson-import-status'),
     path('lessons/<int:pk>/edit/', lesson_views.lesson_edit, name='lesson-edit'),
 ]

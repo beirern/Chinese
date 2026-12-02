@@ -1,7 +1,7 @@
 {% extends "lessons/base.html" %}
 {% load static %}
 {% block title %}{{ lesson.title }} · 學中文{% endblock %}
-{% block extra_head %}<script defer src="{% static 'lessons/reader.js' %}"></script>{% endblock %}
+{% block extra_head %}{% if tab == "watch" %}<script defer src="{% static 'lessons/player.js' %}"></script>{% else %}<script defer src="{% static 'lessons/reader.js' %}"></script>{% endif %}{% endblock %}
 {% block content %}
 <div class="crumbs"><a href="{% url 'lesson-list' %}">Library</a> / <a href="{% url 'lesson-list' %}?kind={{ lesson.source.kind }}">{{ lesson.source.name }}</a> / <span style="color:var(--ink)">{{ lesson.title }}</span></div>
 
@@ -29,12 +29,52 @@
 </header>
 
 <nav class="tabs" aria-label="Lesson sections">
+  {% if can_watch %}<a href="?tab=watch"{% if tab == "watch" %} aria-current="page"{% endif %}>Watch</a>{% endif %}
   {% if has_text %}<a href="?tab=transcript"{% if tab == "transcript" %} aria-current="page"{% endif %}>{% if lesson.source.kind == "song" %}Lyrics{% else %}Transcript{% endif %}</a>{% endif %}
   <a href="?tab=vocabulary"{% if tab == "vocabulary" %} aria-current="page"{% endif %}>Vocabulary <span class="count">{{ vocabulary_rows|length }}</span></a>
   <a href="?tab=saved"{% if tab == "saved" %} aria-current="page"{% endif %}>Saved lines <span class="count">{{ saved_sentences|length }}</span></a>
 </nav>
 
-{% if tab == "transcript" %}
+{% if tab == "watch" %}
+  <section class="player" id="player" data-video="{{ video_id }}" data-lesson="{{ lesson.pk }}" data-english="off">
+    <div class="player-stage" id="player-stage" tabindex="-1">
+      <div class="player-frame">
+        <div id="player-video"></div>
+        <div class="subtitle-band" id="subtitle-band" data-position="bottom">
+          <div class="subtitle" id="subtitle" lang="zh-Hant" aria-live="off"></div>
+          <div class="subtitle-en" id="subtitle-en" lang="en"></div>
+          <button type="button" class="reveal-en" id="reveal-en">Show English <kbd aria-label="down arrow">↓</kbd></button>
+        </div>
+      </div>
+      <div class="word-tip" id="word-tip" hidden></div>
+    </div>
+    <div class="player-controls" role="toolbar" aria-label="Player controls">
+      <button type="button" class="secondary" id="prev-line" title="Previous line (←)" aria-label="Previous line">⏮</button>
+      <button type="button" id="play" title="Play or pause (Space)" aria-label="Play">▶</button>
+      <button type="button" class="secondary" id="next-line" title="Next line (→)" aria-label="Next line">⏭</button>
+      <button type="button" class="secondary" id="repeat-line" title="Repeat this line (R)">↻ Repeat line</button>
+      <label for="speed">Speed <select id="speed"><option value="0.5">0.5×</option><option value="0.75">0.75×</option><option value="1" selected>1×</option></select></label>
+      <label for="pause-each"><input type="checkbox" id="pause-each"> Pause after each line</label>
+      <label for="pause-hover"><input type="checkbox" id="pause-hover" checked> Pause while hovering</label>
+      <label for="sub-pinyin"><input type="checkbox" id="sub-pinyin"> Pinyin</label>
+      {% if has_translations %}<label for="english" title="When to show English for the whole line">English <select id="english"><option value="off">Off</option><option value="ask" selected>On request</option><option value="paused">When paused</option><option value="always">Always</option></select></label>
+      <button type="button" class="secondary" id="show-english" title="Show or hide this line's English (↓)">Show English</button>{% endif %}
+      <span class="spacer"></span>
+      <span class="sync" title="Shift subtitles if they appear too early or too late">
+        Sync <button type="button" class="secondary small-btn" id="sync-earlier" aria-label="Show subtitles earlier">−</button>
+        <output id="sync-value">0.0 s</output>
+        <button type="button" class="secondary small-btn" id="sync-later" aria-label="Show subtitles later">+</button>
+      </span>
+      <button type="button" class="secondary" id="sub-position" title="Move subtitles to the top or bottom">Subtitles ↕</button>
+      <button type="button" class="secondary" id="fullscreen" title="Full screen with subtitles (F)">⛶ Full screen</button>
+    </div>
+    <p class="small muted player-time" id="player-status">Loading the YouTube player…</p>
+    <div class="player-transcript" id="player-transcript" lang="zh-Hant"></div>
+    <p class="small muted">Hover over a word for its meaning; click it for the full entry. Keys: Space play/pause, ←/→ previous/next line, R repeat, F full screen{% if has_translations %}, ↓ show or hide this line’s English{% endif %}. Timing comes from automatic speech recognition, so use Sync if subtitles run early or late.</p>
+  </section>
+  {{ player|json_script:"player-data" }}
+
+{% elif tab == "transcript" %}
   <div class="reader-tools">
     <span>Highlight</span>
     <div class="seg" role="group" aria-label="Highlight words" id="highlight-mode">
@@ -60,6 +100,7 @@
         {% else %}
           <div class="tline" id="line-{{ block.number }}">
             <a class="num" href="#line-{{ block.number }}" aria-label="Line {{ block.number }}">{{ block.number }}</a>
+            {% if block.time %}{% if block.time_url %}<a class="time" href="{{ block.time_url }}"{% if not can_watch %} target="_blank" rel="noopener"{% endif %} title="Play from here">{{ block.time }}</a>{% else %}<span class="time">{{ block.time }}</span>{% endif %}{% endif %}
             <span class="speaker">{{ block.speaker }}</span>
             <span class="text">{% for piece in block.segments %}{% if piece.word %}<ruby class="{{ piece.classes }}" data-word="{{ piece.word.pk }}"{% if piece.alternatives %} data-alt="{{ piece.alternatives }}"{% endif %} tabindex="0" role="button">{{ piece.text }}<rt>{{ piece.word.pinyin }}</rt></ruby>{% elif piece.direction %}<span class="dir">{{ piece.text }}</span>{% else %}{{ piece.text }}{% endif %}{% endfor %}</span>
           </div>

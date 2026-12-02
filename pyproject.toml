@@ -4,8 +4,10 @@ version = "0.1.0"
 description = "Add your description here"
 requires-python = ">=3.13"
 dependencies = [
+    "av>=19.0.2",
     "django>=6.1.1",
     "fsrs>=6.3.4",
     "mlx-whisper>=0.4.3 ; sys_platform == 'darwin'",
     "opencc-python-reimplemented>=0.1.7",
+    "yt-dlp>=2026.11.23",
 ]

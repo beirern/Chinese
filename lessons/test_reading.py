@@ -148,6 +148,12 @@ class ReadingPageTests(TestCase):
         shelves = response.context["shelves"]
         self.assertTrue(shelves[-1]["songs"])
         self.assertEqual(shelves[-1]["lessons"], [self.song])
+        self.assertEqual(shelves[-1]["key"], "songs")
+        self.assertContains(response, '<details class="shelf" data-key="songs">')  # collapsible per source
+        for shelf in shelves:
+            words = sum(lesson.word_count for lesson in shelf["lessons"])
+            known = sum(lesson.known_count for lesson in shelf["lessons"])
+            self.assertEqual(shelf["known_percent"], round(known / words * 100) if words else None)
         response = self.client.get(reverse("lesson-list"), {"kind": "video", "transcript": "1"})
         self.assertEqual([s["source"] for s in response.context["shelves"]], [self.source])
 

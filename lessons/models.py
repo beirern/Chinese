@@ -117,6 +117,11 @@ class Lesson(models.Model):
         help_text="Optional link to the page where this text was obtained.",
     )
     vocabulary = models.ManyToManyField(Word, related_name="lessons", blank=True)
+    translations = models.JSONField(
+        default=dict,
+        blank=True,
+        help_text="English for timestamped lines, keyed by each line's start time as written (mm:ss.s).",
+    )
 
     class Meta:
         ordering = ("source__name", "title")

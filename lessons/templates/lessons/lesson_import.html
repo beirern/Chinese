@@ -1,0 +1,33 @@
+{% extends "lessons/base.html" %}
+{% block title %}Import a video · 學中文{% endblock %}
+{% block content %}
+<div class="crumbs"><a href="{% url 'lesson-list' %}">Library</a> / <span style="color:var(--ink)">Import a video</span></div>
+<header class="page-header"><div><h1>Import a video or audio file</h1><p>Make a lesson from Mandarin speech, so you can study the words before you watch.</p></div></header>
+<section class="card">
+  <p class="muted" style="margin-top:0">The audio is downloaded and transcribed on this Mac with Whisper, then converted to Taiwan traditional characters. A headless Codex run (<code>codex exec</code>) fixes misheard words and adds punctuation. Afterwards you pick the words to study, then review everything in the lesson form before anything is saved. A 20-minute episode takes about 5 minutes.</p>
+  <form method="post" enctype="multipart/form-data">
+    {% csrf_token %}
+    {% if form.non_field_errors %}<div class="errors">{{ form.non_field_errors }}</div>{% endif %}
+    {% for field in form %}<div><label for="{{ field.id_for_label }}">{{ field.label }}</label>{{ field }}{% if field.help_text %}<p class="muted small" style="margin:4px 0 0">{{ field.help_text }}</p>{% endif %}{{ field.errors }}</div>{% endfor %}
+    <p class="muted small">Need another source? <a href="{% url 'source-create' %}">Add one first</a>.</p>
+    <div class="actions"><button type="submit">Start import</button></div>
+  </form>
+</section>
+{% if jobs %}
+<section style="margin-top:24px">
+  <h2>Recent imports</h2>
+  <div class="table-wrap"><table>
+    <thead><tr><th>Video or file</th><th>Started</th><th>Status</th></tr></thead>
+    <tbody>
+    {% for job in jobs %}
+      <tr>
+        <td><a href="{% url 'lesson-import-status' job.id %}">{% firstof job.title job.video_title job.filename job.url %}</a></td>
+        <td class="small muted">{{ job.created_at|date:"M j, H:i" }}</td>
+        <td><span class="pill {% if job.status == 'done' %}pill-review{% elif job.status == 'failed' %}pill-new{% else %}pill-learning{% endif %}">{{ job.status|capfirst }}</span></td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
+</section>
+{% endif %}
+{% endblock %}

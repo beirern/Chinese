@@ -24,7 +24,11 @@ from .transcripts import (
     highlight,
     lesson_blocks,
     sentence_counts,
+    video_time_url,
+    youtube_id,
+    TIME_RE,
 )
+from .player import player_data
 from .views import words_for_filter
 
 STATE_FILTERS = {
@@ -205,9 +209,14 @@ def lesson_list(request):
         if source.kind == Source.Kind.SONG:
             songs += source_lessons
             continue
-        shelves.append({"source": source, "lessons": source_lessons})
+        shelves.append({"source": source, "lessons": source_lessons, "key": f"source-{source.pk}"})
     if songs:
-        shelves.append({"songs": True, "lessons": songs})
+        shelves.append({"songs": True, "lessons": songs, "key": "songs"})
+    for shelf in shelves:  # shown on the collapsed heading
+        words = sum(lesson.word_count for lesson in shelf["lessons"])
+        known = sum(lesson.known_count for lesson in shelf["lessons"])
+        shelf["known_percent"] = round(known / words * 100) if words else None
+        shelf["with_text"] = sum(1 for lesson in shelf["lessons"] if lesson.source_text)
 
     return render(request, "lessons/lesson_list.html", {
         "shelves": shelves,
@@ -229,8 +238,11 @@ def lesson_detail(request, pk):
         pk=pk,
     )
     has_text = bool(lesson.source_text.strip())
+    video_id = youtube_id(lesson.source_text_url)
+    # Any timestamped line will do: a script may open with an untimed cast list or stage direction.
+    can_watch = bool(video_id and has_text and any(TIME_RE.match(line.strip()) for line in lesson.source_text.splitlines()))
     tab = request.GET.get("tab", "")
-    if tab not in ("transcript", "vocabulary", "saved"):
+    if tab not in ("transcript", "vocabulary", "saved") and not (tab == "watch" and can_watch):
         tab = "transcript" if has_text else "vocabulary"
     vocabulary = list(lesson.vocabulary.all())
     vocabulary_ids = {word.pk for word in vocabulary}
@@ -251,6 +263,10 @@ def lesson_detail(request, pk):
     for block in blocks:
         if not isinstance(block, Line):
             continue
+        if block.seconds is not None:
+            # Times open the built-in player when there is one, otherwise YouTube.
+            block.time_url = (f"?tab=watch&t={block.seconds:g}" if can_watch
+                              else video_time_url(lesson.source_text_url, block.seconds))
         for piece in block.segments:
             if not piece["words"]:
                 continue
@@ -332,6 +348,10 @@ def lesson_detail(request, pk):
         "missing_from_text": [row["word"] for row in vocabulary_rows if has_text and not row["count"]],
         "saved_sentences": list(lesson.sentences.all()),
         "panel_words": panel_words,
+        "can_watch": can_watch,
+        "video_id": video_id,
+        "player": player_data(blocks, state_of, lesson.translations) if tab == "watch" else None,
+        "has_translations": bool(lesson.translations),
         "practice_query": f"scope=lessons&lesson={lesson.pk}",
     })
 

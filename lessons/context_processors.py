@@ -6,6 +6,8 @@ SECTIONS = {
     "lesson-detail": "library",
     "lesson-create": "library",
     "lesson-edit": "library",
+    "lesson-import": "library",
+    "lesson-import-status": "library",
     "source-create": "library",
     "word-list": "words",
     "word-detail": "words",
